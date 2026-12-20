@@ -1,6 +1,7 @@
 # React View Template — spec (in progress)
 
-Started Dec 19, 2026, as a POC. A portal/view template — sibling to the
+Started Dec 19, 2026, as a POC. Published by Ojas to GitHub as a
+private repository (react-view-template), Dec 19, 2026. A portal/view template — sibling to the
 React Dashboard Template, but for the tabbed views/cards/tables shape
 (PayLedger, GC portal) instead of Dockview panels and charts.
 
