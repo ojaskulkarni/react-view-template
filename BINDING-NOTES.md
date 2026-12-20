@@ -100,6 +100,19 @@ settles 1–7 and 12–13 immediately (they are import/type level).
    move the React component/type imports to `dockview-react`
    (adding that dependency) and the CSS import (item 2) with
    them; no logic changes.
+   **SETTLED Dec 19, 2026:** the first Mac build failed exactly
+   here. Verified from the installed packages: `dockview`
+   8.11.1's type entry is a thin re-export of `dockview-core`
+   (no React surface); `dockview-react` 8.11.1 re-exports all of
+   `dockview` plus the React components, and its exports map
+   allows `./dist/styles/*`. Fix applied: `dockview-react@8.11.1`
+   installed; the imports in binding.tsx and ViewPanel.tsx and
+   the CSS import in main.tsx now point at `dockview-react`.
+   Open naming point: the engine's `DOCKVIEW_PACKAGE` constant
+   still says "dockview" (metadata only; the payload envelope
+   tag `engine: "dockview"` is separate and stays). Changing the
+   constant means updating the engine tests' expectations too —
+   decide deliberately, not as part of this fix.
 2. **CSS path:** `dockview/dist/styles/dockview.css` in main.tsx
    (the v7 `dockview-react` equivalent was
    `dockview-react/dist/styles/dockview.css`). Follows item 1.
@@ -212,3 +225,74 @@ Build first, then the dev-server smoke points:
   runtime is re-installed; harmless, but if the dev console shows
   doubled layout-change dispatches, this is why (production is
   unaffected).
+
+## Step 4 additions (Dec 19, 2026, evening)
+
+What step 4 added on top of the shell, and the new API-shape
+assumptions the Mac build / smoke run must settle:
+
+- **Full-descriptor opens.** The facade's `openPanel` now honors a
+  FULL ViewPanelDescriptor when the caller passes one (detected
+  structurally: a string `kind`); plain `{id, title}` calls keep
+  the step-3 descriptorFor path. This is how record panels carry
+  recordKind/recordId (openers.ts) — the descriptor registers in
+  descriptorsRef, serializes with the layout, and survives a
+  restore through sanitizeViewPanels (which keeps exactly those
+  fields).
+- **Layout mode (tabbed / docked)** lives in the layout slice
+  (persisted with it; Reset layout restores the startup mode,
+  "docked"). The binding's build is mode-aware: docked uses
+  dockedPanelPosition; tabbed adds panels with NO position.
+  NEW GUESS: sequential addPanel calls without a position stack
+  as tabs in the one (active) group — the tabbed startup build
+  and tabbed post-startup opens both rely on it. If panels land
+  in separate groups instead, the tabbed build needs explicit
+  `position: { direction: "within", referencePanel: <first> }`.
+- **Docked post-startup opens** pass
+  `position: { direction: "right", referencePanel: <active panel
+  id> }` (guess 7's shape, reused). If v8 rejects a reference to
+  the ACTIVE panel, fall back to no position for opens.
+- **Unsaved-edit guard.** Bodies register dirty panels in
+  panels/facade.ts; the facade's closePanel asks (window.confirm)
+  before discarding. This covers every FACADE close (header ✕,
+  Escape, bulk closes). KNOWN LIMIT: the framework's own tab ✕
+  calls panel.api.close() directly — dockview 8 exposes no
+  veto/close-request event the binding could hook — so a dirty
+  panel closed from its tab cross closes without asking. If the
+  smoke run shows the tab cross is the common path, the fix is
+  to hide the framework tab close (a Dockview option) and let
+  the header ✕ be the only close affordance.
+- **Auth is session-only.** The claims token (auth/claims.ts,
+  demo-issued, unsigned, "demo." prefix) and the ui slice are
+  NOT persisted (persist whitelist stays ["layout"]). A reload
+  signs out to the read-only default. The host-issued-token swap
+  point is parseClaims — one reader for both token kinds.
+- **Data mutations** live on the DataSource interface
+  (data/source.ts): LocalSeedSource is stateful in-memory (a
+  reload re-seeds); ApiSource PUTs/POSTs to
+  `${VITE_RVT_API}/api/rvt/<collection>[/<id>]` then re-loads —
+  placeholder routes for the portal to confirm, same status as
+  the load route. Every mutation resolves to the full AppData,
+  which hooks.ts drops into the one query cache.
+
+
+## Step 4 — Mac build fixes and the tab-close fix (Dec 19, 2026, late)
+
+The step-4 delivery passed the staging tsc harness but failed the real
+`npm run build` on the Mac. Antigravity (Gemini, Hydrogen) fixed it on
+the Mac; the four changed files were pulled back and staging synced:
+- src/data/hooks.ts — TanStack Query v5 mutation generics need the
+  Error parameter: useMutation<AppData, Error, TVariables>.
+- src/panels/binding.tsx — ref writes during render moved into
+  useLayoutEffect; facadeRef aliased on import; descriptor lookup
+  reworked.
+- src/panels/bodies.tsx — Saved-flash state reworked to a dismissedAt
+  timestamp comparison.
+- src/panels/Launcher.tsx — layout menu gained an Escape-key close.
+Lesson: the stub harness does not reproduce the real build. The Mac
+build is the authority; treat staging tsc as a pre-check only.
+
+Tab-close fix (Dev, same night, at Ojas's direction): shell.css now
+hides .dv-default-tab-action, so the default tab's unguarded close no
+longer exists; the header close (PANEL_HEADER_ACTIONS, facade path) is
+the only close, and the unsaved-edit guard covers every close.

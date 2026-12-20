@@ -5,7 +5,7 @@
 // panels still costs one load. Step 4's panels consume these —
 // they never touch the DataSource directly.
 
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from "@tanstack/react-query";
 import type { Business, Contact, Period, User, WorkflowStep } from "../domain/types";
 import { emptyData, type AppData } from "./app-data";
 import { APP_DATA_QUERY_KEY } from "./queryClient";
@@ -54,4 +54,52 @@ export function usePeriods(businessId?: number): UseQueryResult<Period[]> {
     },
     emptyData.periods ?? [],
   );
+}
+
+// -------------------------------------------------------- mutations
+// Step 4's write side. Every DataSource mutation resolves to the
+// full updated AppData; onSuccess drops it into the one query
+// cache, so every mounted panel re-renders from the new object —
+// no refetch, no per-panel state to keep in sync. Panels call
+// these hooks; they never touch the DataSource directly (the
+// read-side rule, extended to writes).
+
+function useDataMutation<TVariables>(
+  mutationFn: (variables: TVariables) => Promise<AppData>,
+): UseMutationResult<AppData, Error, TVariables> {
+  const queryClient = useQueryClient();
+  return useMutation<AppData, Error, TVariables>({
+    mutationFn,
+    onSuccess: (data) => {
+      queryClient.setQueryData(APP_DATA_QUERY_KEY, data);
+    },
+  });
+}
+
+export function useSaveBusiness(): UseMutationResult<AppData, Error, Business> {
+  return useDataMutation((b) => dataSource.saveBusiness(b));
+}
+
+export function useAddBusiness(): UseMutationResult<AppData, Error, string> {
+  return useDataMutation((name) => dataSource.addBusiness(name));
+}
+
+export function useSaveContact(): UseMutationResult<AppData, Error, Contact> {
+  return useDataMutation((c) => dataSource.saveContact(c));
+}
+
+export function useAddContact(): UseMutationResult<AppData, Error, string> {
+  return useDataMutation((name) => dataSource.addContact(name));
+}
+
+export function useSaveUser(): UseMutationResult<AppData, Error, User> {
+  return useDataMutation((u) => dataSource.saveUser(u));
+}
+
+export function useSavePeriod(): UseMutationResult<AppData, Error, Period> {
+  return useDataMutation((p) => dataSource.savePeriod(p));
+}
+
+export function useSaveWorkflowStep(): UseMutationResult<AppData, Error, WorkflowStep> {
+  return useDataMutation((s) => dataSource.saveWorkflowStep(s));
 }

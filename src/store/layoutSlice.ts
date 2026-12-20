@@ -29,6 +29,8 @@ export const PANEL_REGISTRY: ViewPanelDescriptor[] = [
   { id: "view-periods", kind: "panel", title: "Periods", panelId: "periods" },
   { id: "view-workflow", kind: "panel", title: "Workflow", panelId: "workflow" },
   { id: "view-contacts", kind: "panel", title: "Contacts", panelId: "contacts" },
+  { id: "view-businesses", kind: "panel", title: "Businesses", panelId: "businesses" },
+  { id: "view-users", kind: "panel", title: "Users", panelId: "users" },
   { id: "view-search", kind: "panel", title: "Search", panelId: "search" },
 ];
 
@@ -36,16 +38,29 @@ export function registryPanel(panelId: string): ViewPanelDescriptor | undefined 
   return PANEL_REGISTRY.find((p) => p.panelId === panelId);
 }
 
+/** How the panels are presented (SPEC, Dec 19, 2026 evening):
+ * "tabbed" — panels stack as tabs in one group; "docked" — panels
+ * sit in docked groups side by side. The mode is part of the
+ * startup configuration AND a live choice in the launcher's layout
+ * menu; it governs the startup build and every panel opened after
+ * startup alike. */
+export type LayoutMode = "tabbed" | "docked";
+
 /** Which panels open at first launch, and which is active. The
  * Search panel is registered but not opened — it opens on demand
  * from the launcher. */
-export const STARTUP_CONFIG: { panels: ViewPanelDescriptor[]; activePanelId: string } = {
+export const STARTUP_CONFIG: {
+  panels: ViewPanelDescriptor[];
+  activePanelId: string;
+  layoutMode: LayoutMode;
+} = {
   panels: [
     registryPanel("periods")!,
     registryPanel("workflow")!,
     registryPanel("contacts")!,
   ],
   activePanelId: "view-periods",
+  layoutMode: "docked",
 };
 
 function startupEnvelope(): DockviewLayoutEnvelope {
@@ -63,14 +78,21 @@ export interface LayoutState {
   /** One-shot requests from the UI to the binding, watched by id:
    * "startup" = rebuild from STARTUP_CONFIG (Reset layout);
    * "docked" = rebuild the CURRENT panels fully docked, dropping
-   * floating groups (the layout menu's Dock action). */
-  arrangementRequest: { id: number; mode: "startup" | "docked" } | null;
+   * floating groups (the layout menu's Dock action);
+   * "rebuild" = rebuild the CURRENT panels in the CURRENT layout
+   * mode (issued when the mode changes). */
+  arrangementRequest: { id: number; mode: "startup" | "docked" | "rebuild" } | null;
+  /** The presentation mode (tabbed / docked). Persisted with the
+   * layout: a saved mode wins on reload like any other layout
+   * state, until Reset layout restores the startup config's. */
+  layoutMode: LayoutMode;
 }
 
 const initialState: LayoutState = {
   envelope: startupEnvelope(),
   userModified: false,
   arrangementRequest: null,
+  layoutMode: STARTUP_CONFIG.layoutMode,
 };
 
 const layoutSlice = createSlice({
@@ -84,10 +106,12 @@ const layoutSlice = createSlice({
     },
     /** Reset layout: back to STARTUP_CONFIG, and the reset state
      * itself is the saved state (it persists and wins on reload
-     * until the user changes the layout again). */
+     * until the user changes the layout again). The startup
+     * config's layout mode comes back with it. */
     layoutReset(state) {
       state.envelope = startupEnvelope();
       state.userModified = true;
+      state.layoutMode = STARTUP_CONFIG.layoutMode;
       state.arrangementRequest = {
         id: (state.arrangementRequest?.id ?? 0) + 1,
         mode: "startup",
@@ -101,10 +125,22 @@ const layoutSlice = createSlice({
         mode: "docked",
       };
     },
+    /** Layout mode switch (layout menu): set the mode and ask the
+     * binding to rebuild the current panels in it. A no-op when
+     * the mode is already the requested one. */
+    layoutModeChanged(state, action: PayloadAction<LayoutMode>) {
+      if (state.layoutMode === action.payload) return;
+      state.layoutMode = action.payload;
+      state.userModified = true;
+      state.arrangementRequest = {
+        id: (state.arrangementRequest?.id ?? 0) + 1,
+        mode: "rebuild",
+      };
+    },
   },
 });
 
-export const { layoutChanged, layoutReset, dockAllRequested } = layoutSlice.actions;
+export const { layoutChanged, layoutReset, dockAllRequested, layoutModeChanged } = layoutSlice.actions;
 export default layoutSlice.reducer;
 
 // ------------------------------------------------------- selectors
@@ -120,3 +156,4 @@ export const selectPanels = (state: LayoutRootState): ViewPanelDescriptor[] => s
 export const selectActivePanelId = (state: LayoutRootState): string =>
   state.layout.envelope.activePanelId || "";
 export const selectArrangementRequest = (state: LayoutRootState) => state.layout.arrangementRequest;
+export const selectLayoutMode = (state: LayoutRootState): LayoutMode => state.layout.layoutMode;

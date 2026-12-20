@@ -63,3 +63,86 @@
   .launcher-panels { flex-direction: row; flex-wrap: wrap; }
   .launcher-panels button { width: auto; flex: 1 1 auto; }
 }
+
+/* ------------------------------------------------ step 4 bodies
+   The POC panels' own styling: sign-in block, editable grids,
+   progress, search. Panel-content layout rules (cards, tables)
+   stay in responsive.css; this is the step-4 layer on top. */
+
+/* Launcher sign-in block. */
+.launcher-auth { display: flex; flex-direction: column; gap: 6px; }
+.launcher-auth h3 { margin: 0; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); }
+.launcher-auth .sub { margin: 0; }
+.launcher-auth button { width: 100%; text-align: left; border: 1px solid var(--line);
+  background: #fff; color: var(--ink); border-radius: 10px; padding: 8px 12px;
+  cursor: pointer; min-height: 40px; font: inherit; }
+.launcher-auth button:hover { background: var(--ui-hover-bg); }
+.launcher-auth button .sub { color: var(--muted); }
+
+/* Layout menu: separator + the current-mode marker. */
+.launcher-menu-sep { border-top: 1px solid var(--line); margin: 4px 2px; }
+.launcher-menu button.on { background: var(--ui-hover-bg); font-weight: 700; }
+
+/* Contact no-access state, where the surface would be. */
+.no-access { flex: 1; min-width: 0; margin-bottom: 0; }
+
+/* Panel form controls: one quiet style for every grid. */
+.panel-section input, .panel-section select { border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 8px; font: inherit; background: #fff; color: var(--ink); max-width: 100%; }
+.panel-section button { border: 1px solid var(--line); background: #fff; color: var(--ink);
+  border-radius: 8px; padding: 6px 12px; cursor: pointer; min-height: 36px; font: inherit; }
+.panel-section button:hover { background: var(--ui-hover-bg); }
+.panel-section button:disabled { opacity: .45; cursor: default; }
+
+/* A name that is a link to its record: button chrome removed,
+   link styling kept, for every role. */
+.panel-section .link-btn { border: 0; background: transparent; min-height: 0;
+  padding: 2px 0; color: var(--ui-accent); font-weight: 600; text-align: left; }
+.panel-section .link-btn:hover { background: transparent; text-decoration: underline; }
+
+.filter-box { margin: 0 0 10px; }
+.row-actions { white-space: nowrap; }
+.row-actions button + button { margin-left: 6px; }
+tr.row-clickable { cursor: pointer; }
+tr.row-clickable:hover td { background: var(--ui-hover-bg); }
+
+.add-row { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 12px; }
+.record-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0 4px; }
+.record-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.record-history { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-top: 12px; }
+.record-history summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+
+/* Save feedback + failures. */
+.saved-note { color: #177245; font-weight: 700; margin-left: 10px; }
+.save-error { color: var(--ui-danger); font-weight: 600; }
+
+/* Status badges: the TEXT is the status; color only supports it
+   (user-friendliness item 1 — never color alone). */
+.badge-draft { background: var(--warn-bg); color: #8a6400; }
+.badge-reviewed { background: #e3ecf9; color: #20509e; }
+.badge-complete { background: var(--ok-bg); color: #177245; }
+
+/* Workflow progress: bar + the count as text beside it. */
+.progress-wrap { display: inline-flex; align-items: center; gap: 8px; }
+.progress-bar { display: inline-block; width: 90px; height: 8px; border-radius: 999px;
+  background: var(--ui-surface-alt); border: 1px solid var(--line); overflow: hidden; }
+.progress-fill { display: block; height: 100%; background: #46648c; }
+
+/* Workflow panel header row: selector, progress, back, saved. */
+.workflow-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 10px 0 6px; }
+.workflow-head .spacer { flex: 1; }
+
+/* Search panel. */
+.search-form { display: flex; gap: 10px; margin-bottom: 10px; }
+.search-form input { flex: 1; }
+.search-entities { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.search-entities button.on { background: #46648c; color: #fff; border-color: #46648c; font-weight: 700; }
+.search-group h3, .search-defaults-title { margin: 14px 0 6px; font-size: 13px; }
+
+/* Step 4 fix (Dec 19, 2026): the Dockview default tab renders its own
+   close (x) that calls panel.api.close() directly, bypassing the
+   facade's unsaved-edit guard. Hide it so the header close from
+   PANEL_HEADER_ACTIONS is the only close affordance and every close
+   goes through the guarded path. */
+.dv-default-tab-action { display: none; }

@@ -97,12 +97,15 @@ import {
   type ViewPanelDescriptor,
 } from "./engine";
 import { ViewPanel, type ViewPanelParams } from "./ViewPanel";
+import { facadeRef as sharedFacadeRef, isPanelDirty, setPanelDirty } from "./facade";
 import {
   PANEL_REGISTRY,
   layoutChanged,
   selectArrangementRequest,
   selectEnvelope,
+  selectLayoutMode,
   selectPanels,
+  type LayoutMode,
 } from "../store/layoutSlice";
 import { useAppDispatch, useAppSelector } from "../store/store";
 
@@ -236,6 +239,7 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   const envelope = useAppSelector(selectEnvelope);
   const panels = useAppSelector(selectPanels);
   const arrangementRequest = useAppSelector(selectArrangementRequest);
+  const layoutMode = useAppSelector(selectLayoutMode);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<DockviewApi | null>(null);
@@ -251,10 +255,12 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   const overlayOpenRef = useRef<boolean>(props.overlayOpen ?? false);
   const askOpenRef = useRef<boolean>(props.askOpen ?? false);
   const envelopeRef = useRef<DockviewLayoutEnvelope>(envelope);
+  const layoutModeRef = useRef<LayoutMode>(layoutMode);
   const engineHolderRef = useRef<MutableRefObject<PanelEngineFacade | null>>(props.engineRef);
 
   useLayoutEffect(() => {
     envelopeRef.current = envelope;
+    layoutModeRef.current = layoutMode;
     overlayOpenRef.current = props.overlayOpen ?? false;
     askOpenRef.current = props.askOpen ?? false;
     engineHolderRef.current = props.engineRef;
@@ -444,7 +450,17 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
 
   const buildFacade = (api: DockviewApi): PanelEngineFacade => {
     const openPanel: PanelEngineFacade["openPanel"] = (panel) => {
-      const descriptor = descriptorFor(panel);
+      // A caller may pass a FULL descriptor (step 4's typed open
+      // helpers do — record panels carry recordKind/recordId);
+      // the facade's declared parameter is the minimal {id, title}
+      // shape, so detect the full shape structurally and honor
+      // it. Plain {id, title} calls (the launcher) resolve
+      // through descriptorFor exactly as before.
+      const asDescriptor = panel as ViewPanelDescriptor;
+      const descriptor =
+        typeof asDescriptor.kind === "string" && typeof asDescriptor.title === "string"
+          ? asDescriptor
+          : descriptorFor(panel);
       descriptorsRef.current.set(descriptor.id, descriptor);
       const decision = viewPanelAction(
         api.panels.map((p) => p.id),
@@ -456,11 +472,21 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
         syncLayout();
         return { action: "focused", panelId: descriptor.id };
       }
+      // The layout mode governs panels opened after startup too
+      // (SPEC): tabbed → no position, so the panel stacks as a
+      // tab in the active group; docked → its own docked group,
+      // right of the currently active panel.
+      const activeId = api.activePanel?.id;
+      const dockedPosition =
+        layoutModeRef.current === "docked" && activeId && activeId !== descriptor.id
+          ? { position: { direction: "right" as const, referencePanel: activeId } }
+          : {};
       api.addPanel({
         id: descriptor.id,
         component: PANEL_ENGINE.contentComponent,
         title: descriptor.title,
         params: { descriptor } satisfies ViewPanelParams,
+        ...dockedPosition,
       });
       zOrderRef.current = bringPanelToFront(zOrderRef.current, descriptor.id);
       syncLayout();
@@ -470,6 +496,21 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     const closePanel: PanelEngineFacade["closePanel"] = (panelId) => {
       const p = api.getPanel(panelId);
       if (!p) return false;
+      // Unsaved-edit guard (user-friendliness item 4): a panel
+      // whose body registered an in-progress edit asks before
+      // this close discards it. Every facade close path — header
+      // button, Escape, bulk closes — funnels through here, so
+      // the guard lives exactly once. (The framework's own tab
+      // ✕ calls panel.api.close() directly and cannot be vetoed
+      // through this path; see BINDING-NOTES step 4.)
+      if (isPanelDirty(panelId)) {
+        const discard =
+          typeof window !== "undefined" && typeof window.confirm === "function"
+            ? window.confirm("This panel has unsaved edits. Close it and discard them?")
+            : true;
+        if (!discard) return false;
+        setPanelDirty(panelId, false);
+      }
       if (sessionRef.current?.panelId === panelId) {
         sessionRef.current = null;
         maxAppliedSizeRef.current = null;
@@ -547,14 +588,17 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     return facade;
   };
 
-  /** Build the arrangement from a descriptor list: the docked
-   * two-column rule (dockedPanelPosition) — panel 0 alone, panel 1
-   * right of it, every later panel below the one two back. */
+  /** Build the arrangement from a descriptor list, in the
+   * current layout mode: docked → the engine's two-column rule
+   * (dockedPanelPosition) — panel 0 alone, panel 1 right of it,
+   * every later panel below the one two back; tabbed → no
+   * positions at all, so every panel stacks as a tab in the one
+   * group. */
   const buildFromPanels = (api: DockviewApi, list: readonly ViewPanelDescriptor[]) => {
     api.clear();
     descriptorsRef.current = new Map(list.map((d) => [d.id, d]));
     list.forEach((descriptor, index) => {
-      const pos = dockedPanelPosition(index);
+      const pos = layoutModeRef.current === "docked" ? dockedPanelPosition(index) : null;
       const reference = pos ? list[pos.referenceIndex] : undefined;
       api.addPanel({
         id: descriptor.id,
@@ -604,6 +648,9 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     const facade = buildFacade(api);
     facadeRef.current = facade;
     engineHolderRef.current.current = facade;
+    // Panel content reaches the same facade through facade.ts
+    // (bodies are Dockview-mounted; there is no prop path in).
+    sharedFacadeRef.current = facade;
 
     const rt: BindingRuntime = {
       facade,
@@ -644,6 +691,8 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
       syncLayout();
     });
     api.onDidRemovePanel((panel) => {
+      descriptorsRef.current.delete(panel.id);
+      setPanelDirty(panel.id, false);
       zOrderRef.current = zOrderRef.current.filter((id) => id !== panel.id);
       if (sessionRef.current?.panelId === panel.id) {
         sessionRef.current = null;
@@ -716,9 +765,11 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   useEffect(() => {
     const engineRef = props.engineRef;
     if (facadeRef.current) engineRef.current = facadeRef.current;
+    if (facadeRef.current) sharedFacadeRef.current = facadeRef.current;
     if (runtimeRef.current) runtime = runtimeRef.current;
     return () => {
       if (engineRef.current === facadeRef.current) engineRef.current = null;
+      if (sharedFacadeRef.current === facadeRef.current) sharedFacadeRef.current = null;
       if (runtime === runtimeRef.current) runtime = null;
     };
   }, [props.engineRef]);

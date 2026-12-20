@@ -1,19 +1,25 @@
 // -------------------------------------------------------- launcher
 // The left launcher / side view. It is the template's menu — there
 // is no separate top menu and NO per-panel settings menu anywhere
-// (the spec's minimal-chrome rule). Three blocks:
+// (the spec's minimal-chrome rule). Four blocks:
 //
-//   1. Panels — every registered panel (PANEL_REGISTRY); clicking
+//   1. Sign-in (step 4) — the demo sign-in: pick a seeded demo
+//      user and the app issues a local claims token (auth/
+//      claims.ts); the signed-in user's name/role shows here,
+//      with sign-out. The role drives every edit gate in the
+//      panels.
+//   2. Panels — every registered panel (PANEL_REGISTRY); clicking
 //      one opens it or focuses the existing one, through the
 //      facade (the engine's reuse rule — never a duplicate).
-//   2. Open panels — the engine-derived list
+//   3. Open panels — the engine-derived list
 //      (openViewEntriesFromPanels): record/form panels currently
 //      open; clicking an entry focuses that panel.
-//   3. Layout — the ONE layout overlay menu, carried on the
+//   4. Layout — the ONE layout overlay menu, carried on the
 //      launcher: Dock (rebuild the open panels fully docked,
-//      dropping floating groups) and Reset layout (restore the
-//      startup config). Both are arrangement requests to the
-//      binding via the layout slice.
+//      dropping floating groups), Reset layout (restore the
+//      startup config), and the layout mode switch — Tabbed /
+//      Docked (step 4; the mode also governs panels opened after
+//      startup).
 //
 // Full screen, the launcher is the only thing showing (shell.css
 // collapses the surface under it on narrow screens is a host
@@ -27,10 +33,15 @@ import {
 import {
   PANEL_REGISTRY,
   dockAllRequested,
+  layoutModeChanged,
   layoutReset,
   selectActivePanelId,
+  selectLayoutMode,
   selectPanels,
 } from "../store/layoutSlice";
+import { selectClaims, signedIn, signedOut } from "../store/authSlice";
+import { issueDemoToken } from "../auth/claims";
+import { useUsers } from "../data/hooks";
 import { useAppDispatch, useAppSelector } from "../store/store";
 
 export interface LauncherProps {
@@ -42,10 +53,57 @@ export interface LauncherProps {
   onMenuOpenChange: (open: boolean) => void;
 }
 
+/** The demo sign-in block. DEMO ONLY (claims.ts): the token is
+ * minted locally and unsigned; in the MVC portal the host issues
+ * the token and this block is replaced by the host's session
+ * display. Signed out = the read-only default viewer. */
+function AuthBlock(): ReactElement {
+  const dispatch = useAppDispatch();
+  const claims = useAppSelector(selectClaims);
+  const usersQ = useUsers();
+
+  if (claims) {
+    return (
+      <div className="launcher-auth">
+        <h3>Signed in</h3>
+        <p className="sub">
+          <strong>{claims.name}</strong> — {claims.role}
+          {claims.role === "admin"
+            ? " (can edit and approve)"
+            : claims.role === "regular"
+              ? " (read-only)"
+              : " (no console access)"}
+        </p>
+        <button type="button" onClick={() => dispatch(signedOut())}>
+          Sign out
+        </button>
+      </div>
+    );
+  }
+
+  const users = usersQ.data ?? [];
+  return (
+    <div className="launcher-auth">
+      <h3>Demo sign-in</h3>
+      <p className="sub">
+        Pick a demo user — the app issues a local claims token, and the role on it decides what can be edited.
+        Signed out, everything is read-only.
+      </p>
+      {usersQ.isLoading && <p className="sub">Loading users…</p>}
+      {users.map((u) => (
+        <button key={u.id} type="button" onClick={() => dispatch(signedIn(issueDemoToken(u)))}>
+          {u.name} <span className="sub">({u.role})</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Launcher(props: LauncherProps): ReactElement {
   const dispatch = useAppDispatch();
   const panels = useAppSelector(selectPanels);
   const activePanelId = useAppSelector(selectActivePanelId);
+  const layoutMode = useAppSelector(selectLayoutMode);
   const openEntries = openViewEntriesFromPanels(panels, activePanelId);
   const { menuOpen, onMenuOpenChange } = props;
 
@@ -67,6 +125,8 @@ export function Launcher(props: LauncherProps): ReactElement {
 
   return (
     <aside className="launcher">
+      <AuthBlock />
+
       <nav className="launcher-panels" aria-label="Panels">
         {PANEL_REGISTRY.map((p) => (
           <button
@@ -129,6 +189,31 @@ export function Launcher(props: LauncherProps): ReactElement {
               }}
             >
               Reset layout
+            </button>
+            <div className="launcher-menu-sep" role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              aria-pressed={layoutMode === "tabbed"}
+              className={layoutMode === "tabbed" ? "on" : undefined}
+              onClick={() => {
+                dispatch(layoutModeChanged("tabbed"));
+                props.onMenuOpenChange(false);
+              }}
+            >
+              Tabbed layout{layoutMode === "tabbed" ? " ✓" : ""}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              aria-pressed={layoutMode === "docked"}
+              className={layoutMode === "docked" ? "on" : undefined}
+              onClick={() => {
+                dispatch(layoutModeChanged("docked"));
+                props.onMenuOpenChange(false);
+              }}
+            >
+              Docked layout{layoutMode === "docked" ? " ✓" : ""}
             </button>
           </div>
         )}

@@ -131,6 +131,8 @@ file, with domain specifics stripped:
   workflow.)
 - Login itself is NOT in scope for the POC — the login workflow comes
   later. Scope is a usable user interface.
+  (Superseded Dec 19, 2026, evening: login is now in scope — see
+  "Editable grids, login, and claims" below.)
 - Demo users exist with different access: login users have different
   roles (for example admin vs contact).
 - The main panel shows the different scheduled tasks for the signed-in
@@ -165,6 +167,78 @@ they fit the minimal-chrome rule. Items 1–4 are built in step 4
    human-readable dates and times ("Tomorrow, 3:00 PM"), not
    raw timestamps.
 
+## Editable grids, login, and claims (Dec 19, 2026, evening)
+Requirements dictated by Ojas after the shell first rendered:
+- The list grids are editable — not just the workflow grid: the
+  contacts grid and everything else (businesses, periods, users)
+  are editable too.
+- The default user cannot edit. Editing is gated by a login:
+  login is in scope for the POC (this reverses the earlier
+  "login not in scope" note under Data and access).
+- Identity and authorization are based on a claims token: the
+  signed-in user's claims carry the role, and the role decides
+  what can be edited. This fits the host model — the .NET MVC
+  portal authenticates and issues the token; the template reads
+  the claims.
+- Admin mode can edit the workflow (and approve, per the role
+  model above). A regular user stays read-only.
+- The workflow must be in the right format: it is shown per
+  small business. The workflow view does not currently show
+  the small business entity — there has to be an option to
+  select the small business whose workflow is being viewed
+  and edited.
+- Clicking an item in the left (launcher) panel highlights
+  that panel: the panel it opens comes forward and shows as
+  the active one. (His word was "chart"; in this template the
+  panels are lists, not charts.) And if that panel's display
+  is hidden — not open — clicking loads (opens) it.
+- The search screen as built is too generic — not the way it
+  was designed. Search follows the settled design above: a
+  dedicated search per entity (contacts, businesses, periods)
+  with field-based search and a results list, not one generic
+  search box.
+- The search screen has to be intelligent — it is the main
+  entry point of the app. As built it shows nothing and is
+  not usable: it must list default entities before anything
+  is typed, and it must show recent searches.
+- The default layout is selectable: tabbed or docked. The
+  startup configuration presents the opening panels either as
+  tabs in one group or arranged docked, and the choice sits
+  with the layout options (the launcher's layout overlay,
+  alongside Dock / Reset layout). Today the startup build is
+  docked only. The mode also governs panels opened after
+  startup: in tabbed mode a panel opens as a tab; in docked
+  mode it opens as a docked panel.
+- A new small business entity can be added, and each
+  business's own workflow is individually editable — its
+  seven steps are edited per business, not as one shared
+  workflow.
+- Demo users, per the seed: Alex Morgan is the admin;
+  Sam Lee is the regular, read-only user.
+- For the read-only user the panels show the read-only view
+  — no edit or approve actions — but navigation stays
+  clickable: clicking a period opens the linked small
+  business's workflow (for example Sunny Day Cafe).
+  Read-only blocks editing, not linking; everything is
+  linked to a small business. In general, the links work
+  for going into the details — from a list row or a period
+  into the linked detail view.
+- Build priority: editing comes first — the editable grids
+  must actually work (add and edit, per business) before the
+  rest of this list.
+- Open item, to nail down: the panels and lists should be
+  organized by business name rather than around workflow
+  steps. Exact shape not yet settled.
+- Names are links to their records: a business name opens
+  that business's editable record; a contact name opens that
+  contact's editable record.
+- Everything in this list must be user friendly — the
+  User-friendliness section above applies throughout.
+
 ## Open
 - What the POC has to prove.
 - Views/tabs the template ships with.
+- POC login form: a demo sign-in that issues a claims token
+  locally for the demo users (admin / regular / contact), with
+  real host-issued tokens when the template is embedded in the
+  MVC portal — to be confirmed by Ojas.
