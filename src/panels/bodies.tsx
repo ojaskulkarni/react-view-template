@@ -131,9 +131,9 @@ function ListState(props: {
   }
   if (props.isError) {
     return (
-      <div>
-        <p className="sub">This list could not be loaded.</p>
-        <button type="button" onClick={props.onRetry}>
+      <div className="alert alert-danger" role="alert">
+        <p>This list could not be loaded.</p>
+        <button type="button" className="btn btn-sm btn-outline-danger" onClick={props.onRetry}>
           Retry
         </button>
       </div>
@@ -154,6 +154,7 @@ function FilterBox(props: {
         {props.label}{" "}
         <input
           type="search"
+          className="form-control form-control-sm"
           value={props.value}
           placeholder="Type to filter"
           onChange={(e) => props.onChange(e.target.value)}
@@ -175,12 +176,12 @@ function NameLink(props: { label: string; onOpen: () => void }): ReactElement {
 
 function StepStatusBadge({ status }: { status: WorkflowStepStatus }): ReactElement {
   const cls =
-    status === "complete" ? "badge badge-complete" : status === "reviewed" ? "badge badge-reviewed" : "badge badge-draft";
+    status === "complete" ? "badge text-bg-success" : status === "reviewed" ? "badge text-bg-warning" : "badge text-bg-secondary";
   return <span className={cls}>{status}</span>;
 }
 
 function PeriodStatusBadge({ status }: { status: PeriodStatus }): ReactElement {
-  const cls = status === "complete" ? "badge badge-complete" : status === "pending" ? "badge badge-draft" : "badge badge-reviewed";
+  const cls = status === "complete" ? "badge text-bg-success" : status === "pending" ? "badge text-bg-secondary" : "badge text-bg-warning";
   return <span className={cls}>{status}</span>;
 }
 
@@ -195,14 +196,15 @@ export function WorkflowProgress({ steps }: { steps: WorkflowStep[] }): ReactEle
   return (
     <span className="progress-wrap">
       <span
-        className="progress-bar"
+        className="progress"
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={done}
         aria-label={`${done} of ${total} steps reviewed`}
+        style={{ width: 90 }}
       >
-        <span className="progress-fill" style={{ width: `${pct}%` }} />
+        <span className="progress-bar" style={{ width: `${pct}%` }} />
       </span>
       <span>
         {done} of {total} steps reviewed
@@ -327,7 +329,7 @@ export function PeriodsBody(props: BodyProps): ReactElement {
           void businessesQ.refetch();
         }}
       >
-        <table>
+        <table className="table table-striped table-hover table-sm align-middle">
           <thead>
             <tr>
               <th>Period</th>
@@ -343,11 +345,16 @@ export function PeriodsBody(props: BodyProps): ReactElement {
               editingId === p.id ? (
                 <tr key={p.id}>
                   <td>
-                    <input value={draft.label} onChange={(e) => setDraft((d) => ({ ...d, label: e.target.value }))} />
+                    <input
+                      className="form-control form-control-sm"
+                      value={draft.label}
+                      onChange={(e) => setDraft((d) => ({ ...d, label: e.target.value }))}
+                    />
                   </td>
                   <td>{nameOf(p.businessId)}</td>
                   <td>
                     <select
+                      className="form-select form-select-sm"
                       value={draft.status}
                       onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value as PeriodStatus }))}
                     >
@@ -359,6 +366,7 @@ export function PeriodsBody(props: BodyProps): ReactElement {
                   <td>
                     <input
                       type="date"
+                      className="form-control form-control-sm"
                       value={draft.startsOn}
                       onChange={(e) => setDraft((d) => ({ ...d, startsOn: e.target.value }))}
                     />
@@ -366,15 +374,16 @@ export function PeriodsBody(props: BodyProps): ReactElement {
                   <td>
                     <input
                       type="date"
+                      className="form-control form-control-sm"
                       value={draft.endsOn}
                       onChange={(e) => setDraft((d) => ({ ...d, endsOn: e.target.value }))}
                     />
                   </td>
                   <td className="row-actions">
-                    <button type="button" onClick={() => void commitEdit(p)}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void commitEdit(p)}>
                       Save
                     </button>
-                    <button type="button" onClick={() => setEditingId(null)}>
+                    <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditingId(null)}>
                       Cancel
                     </button>
                   </td>
@@ -397,6 +406,7 @@ export function PeriodsBody(props: BodyProps): ReactElement {
                     <td className="row-actions">
                       <button
                         type="button"
+                        className="btn btn-outline-primary btn-sm"
                         onClick={(e) => {
                           e.stopPropagation();
                           beginEdit(p);
@@ -440,6 +450,10 @@ export function WorkflowBody(props: BodyProps): ReactElement {
   const businessId =
     selectedId != null && businesses.some((b) => b.id === selectedId) ? selectedId : businesses[0]?.id;
   const stepsQ = useWorkflowSteps(businessId);
+  // Every business's steps, for the overview list at the top of
+  // the panel (step 5): one bullet per business, click to select.
+  const allStepsQ = useWorkflowSteps();
+  const stepsForBusiness = (id: number) => (allStepsQ.data ?? []).filter((s) => s.businessId === id);
   const steps = [...(stepsQ.data ?? [])].sort((a, b) => a.stepNumber - b.stepNumber);
   const needle = filter.trim().toLowerCase();
   const visibleSteps = steps.filter((s) => !needle || s.name.toLowerCase().includes(needle));
@@ -480,10 +494,29 @@ export function WorkflowBody(props: BodyProps): ReactElement {
   return (
     <section className="panel-section view-panel-body">
       <div className="section-banner">Review workflow</div>
+      <ul className="workflow-overview">
+        {businesses.map((b) => (
+          <li key={b.id} className={b.id === businessId ? "fw-bold" : undefined}>
+            <button
+              type="button"
+              className="link-btn"
+              aria-pressed={b.id === businessId}
+              onClick={() => {
+                setEditingId(null);
+                dispatch(workflowBusinessSelected(b.id));
+              }}
+            >
+              {b.name}
+            </button>{" "}
+            <WorkflowProgress steps={stepsForBusiness(b.id)} />
+          </li>
+        ))}
+      </ul>
       <div className="workflow-head">
         <label>
           Small business{" "}
           <select
+            className="form-select form-select-sm w-auto d-inline-block"
             value={businessId ?? ""}
             onChange={(e) => {
               setEditingId(null);
@@ -499,7 +532,7 @@ export function WorkflowBody(props: BodyProps): ReactElement {
         </label>
         <WorkflowProgress steps={steps} />
         <span className="spacer" />
-        <button type="button" onClick={() => focusPanel("view-periods")}>
+        <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => focusPanel("view-periods")}>
           ← Back to Periods
         </button>
         <SavedNote savedAt={savedAt} />
@@ -521,7 +554,7 @@ export function WorkflowBody(props: BodyProps): ReactElement {
           void stepsQ.refetch();
         }}
       >
-        <table>
+        <table className="table table-striped table-hover table-sm align-middle">
           <thead>
             <tr>
               <th className="num">Step</th>
@@ -539,6 +572,7 @@ export function WorkflowBody(props: BodyProps): ReactElement {
                   <td>{s.name}</td>
                   <td>
                     <select
+                      className="form-select form-select-sm"
                       value={draft.status}
                       onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value as WorkflowStepStatus }))}
                     >
@@ -558,6 +592,7 @@ export function WorkflowBody(props: BodyProps): ReactElement {
                     {s.needsScheduling ? (
                       <input
                         type="datetime-local"
+                        className="form-control form-control-sm"
                         value={draft.scheduledAt}
                         onChange={(e) => setDraft((d) => ({ ...d, scheduledAt: e.target.value }))}
                       />
@@ -566,10 +601,10 @@ export function WorkflowBody(props: BodyProps): ReactElement {
                     )}
                   </td>
                   <td className="row-actions">
-                    <button type="button" onClick={() => void commitEdit(s)}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void commitEdit(s)}>
                       Save
                     </button>
-                    <button type="button" onClick={() => setEditingId(null)}>
+                    <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditingId(null)}>
                       Cancel
                     </button>
                   </td>
@@ -584,11 +619,11 @@ export function WorkflowBody(props: BodyProps): ReactElement {
                   <td>{s.needsScheduling ? friendlyDateTime(s.scheduledAt) : "—"}</td>
                   {editable && (
                     <td className="row-actions">
-                      <button type="button" onClick={() => beginEdit(s)}>
+                      <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => beginEdit(s)}>
                         Edit
                       </button>
                       {s.stepNumber === 7 && s.status !== "complete" && (
-                        <button type="button" onClick={() => void approve(s)}>
+                        <button type="button" className="btn btn-success btn-sm" onClick={() => void approve(s)}>
                           Approve
                         </button>
                       )}
@@ -666,7 +701,7 @@ export function ContactsBody(props: BodyProps): ReactElement {
         emptyText={needle ? `No contacts match "${filter}".` : "No contacts yet."}
         onRetry={() => void contactsQ.refetch()}
       >
-        <table>
+        <table className="table table-striped table-hover table-sm align-middle">
           <thead>
             <tr>
               <th>Name</th>
@@ -679,14 +714,18 @@ export function ContactsBody(props: BodyProps): ReactElement {
               editingId === c.id ? (
                 <tr key={c.id}>
                   <td>
-                    <input value={draftName} onChange={(e) => setDraftName(e.target.value)} />
+                    <input
+                      className="form-control form-control-sm"
+                      value={draftName}
+                      onChange={(e) => setDraftName(e.target.value)}
+                    />
                   </td>
                   <td>{businessNamesFor(c.id) || "—"}</td>
                   <td className="row-actions">
-                    <button type="button" onClick={() => void commitEdit(c)}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void commitEdit(c)}>
                       Save
                     </button>
-                    <button type="button" onClick={() => setEditingId(null)}>
+                    <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditingId(null)}>
                       Cancel
                     </button>
                   </td>
@@ -701,6 +740,7 @@ export function ContactsBody(props: BodyProps): ReactElement {
                     <td className="row-actions">
                       <button
                         type="button"
+                        className="btn btn-outline-primary btn-sm"
                         onClick={() => {
                           setDraftName(c.name);
                           setSaveError(null);
@@ -727,9 +767,14 @@ export function ContactsBody(props: BodyProps): ReactElement {
         >
           <label>
             New contact{" "}
-            <input value={newName} placeholder="Contact name" onChange={(e) => setNewName(e.target.value)} />
+            <input
+              className="form-control form-control-sm"
+              value={newName}
+              placeholder="Contact name"
+              onChange={(e) => setNewName(e.target.value)}
+            />
           </label>
-          <button type="submit" disabled={!newName.trim()}>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={!newName.trim()}>
             Add contact
           </button>
         </form>
@@ -806,7 +851,7 @@ export function BusinessesBody(props: BodyProps): ReactElement {
           void stepsQ.refetch();
         }}
       >
-        <table>
+        <table className="table table-striped table-hover table-sm align-middle">
           <thead>
             <tr>
               <th>Business</th>
@@ -820,17 +865,21 @@ export function BusinessesBody(props: BodyProps): ReactElement {
               editingId === b.id ? (
                 <tr key={b.id}>
                   <td>
-                    <input value={draftName} onChange={(e) => setDraftName(e.target.value)} />
+                    <input
+                      className="form-control form-control-sm"
+                      value={draftName}
+                      onChange={(e) => setDraftName(e.target.value)}
+                    />
                   </td>
                   <td>
                     <WorkflowProgress steps={stepsFor(b.id)} />
                   </td>
                   <td>{contactNamesFor(b.id) || "—"}</td>
                   <td className="row-actions">
-                    <button type="button" onClick={() => void commitEdit(b)}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void commitEdit(b)}>
                       Save
                     </button>
-                    <button type="button" onClick={() => setEditingId(null)}>
+                    <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditingId(null)}>
                       Cancel
                     </button>
                   </td>
@@ -848,6 +897,7 @@ export function BusinessesBody(props: BodyProps): ReactElement {
                     <td className="row-actions">
                       <button
                         type="button"
+                        className="btn btn-outline-primary btn-sm"
                         onClick={() => {
                           setDraftName(b.name);
                           setSaveError(null);
@@ -874,9 +924,14 @@ export function BusinessesBody(props: BodyProps): ReactElement {
         >
           <label>
             New small business{" "}
-            <input value={newName} placeholder="Business name" onChange={(e) => setNewName(e.target.value)} />
+            <input
+              className="form-control form-control-sm"
+              value={newName}
+              placeholder="Business name"
+              onChange={(e) => setNewName(e.target.value)}
+            />
           </label>
-          <button type="submit" disabled={!newName.trim()}>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={!newName.trim()}>
             Add business
           </button>
         </form>
@@ -934,7 +989,7 @@ export function UsersBody(props: BodyProps): ReactElement {
         emptyText={needle ? `No users match "${filter}".` : "No users yet."}
         onRetry={() => void usersQ.refetch()}
       >
-        <table>
+        <table className="table table-striped table-hover table-sm align-middle">
           <thead>
             <tr>
               <th>Name</th>
@@ -948,10 +1003,15 @@ export function UsersBody(props: BodyProps): ReactElement {
               editingId === u.id ? (
                 <tr key={u.id}>
                   <td>
-                    <input value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
+                    <input
+                      className="form-control form-control-sm"
+                      value={draft.name}
+                      onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                    />
                   </td>
                   <td>
                     <select
+                      className="form-select form-select-sm"
                       value={draft.role}
                       onChange={(e) => setDraft((d) => ({ ...d, role: e.target.value as UserRole }))}
                     >
@@ -968,10 +1028,10 @@ export function UsersBody(props: BodyProps): ReactElement {
                       : "—"}
                   </td>
                   <td className="row-actions">
-                    <button type="button" onClick={() => void commitEdit(u)}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void commitEdit(u)}>
                       Save
                     </button>
-                    <button type="button" onClick={() => setEditingId(null)}>
+                    <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditingId(null)}>
                       Cancel
                     </button>
                   </td>
@@ -980,7 +1040,7 @@ export function UsersBody(props: BodyProps): ReactElement {
                 <tr key={u.id}>
                   <td>{u.name}</td>
                   <td>
-                    <span className={u.role === "admin" ? "badge badge-complete" : "badge badge-reviewed"}>{u.role}</span>
+                    <span className={u.role === "admin" ? "badge text-bg-success" : "badge text-bg-warning"}>{u.role}</span>
                   </td>
                   <td>
                     {u.contactId != null
@@ -991,6 +1051,7 @@ export function UsersBody(props: BodyProps): ReactElement {
                     <td className="row-actions">
                       <button
                         type="button"
+                        className="btn btn-outline-primary btn-sm"
                         onClick={() => {
                           setDraft({ name: u.name, role: u.role });
                           setSaveError(null);
@@ -1069,11 +1130,11 @@ function BusinessRecordBody(props: { businessId: number; panelId: string }): Rea
     return (
       <section className="panel-section view-panel-body">
         <div className="section-banner">Business record</div>
-        <p className="sub" style={{ marginTop: 10 }}>
+        <p className={dataQ.isError ? "alert alert-danger" : "sub"} style={{ marginTop: 10 }} role={dataQ.isError ? "alert" : undefined}>
           {dataQ.isError ? "This record could not be loaded." : "This business is no longer in the data."}
         </p>
         {dataQ.isError && (
-          <button type="button" onClick={() => void dataQ.refetch()}>
+          <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => void dataQ.refetch()}>
             Retry
           </button>
         )}
@@ -1098,11 +1159,16 @@ function BusinessRecordBody(props: { businessId: number; panelId: string }): Rea
       <div className="record-head">
         {editing ? (
           <>
-            <input value={draftName} onChange={(e) => setDraftName(e.target.value)} aria-label="Business name" />
-            <button type="button" onClick={() => void commitName()}>
+            <input
+              className="form-control form-control-sm w-auto"
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              aria-label="Business name"
+            />
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void commitName()}>
               Save
             </button>
-            <button type="button" onClick={() => setEditing(false)}>
+            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditing(false)}>
               Cancel
             </button>
           </>
@@ -1112,6 +1178,7 @@ function BusinessRecordBody(props: { businessId: number; panelId: string }): Rea
             {editable && (
               <button
                 type="button"
+                className="btn btn-outline-primary btn-sm"
                 onClick={() => {
                   setDraftName(business.name);
                   setSaveError(null);
@@ -1129,11 +1196,11 @@ function BusinessRecordBody(props: { businessId: number; panelId: string }): Rea
       <h3>Workflow</h3>
       <p>
         <WorkflowProgress steps={steps} />{" "}
-        <button type="button" onClick={() => openWorkflowForBusiness(dispatch, business.id)}>
+        <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => openWorkflowForBusiness(dispatch, business.id)}>
           Open workflow
         </button>
       </p>
-      <table>
+      <table className="table table-striped table-hover table-sm align-middle">
         <thead>
           <tr>
             <th className="num">Step</th>
@@ -1193,7 +1260,7 @@ function BusinessRecordBody(props: { businessId: number; panelId: string }): Rea
       <details className="record-history">
         <summary>Work history ({history.length} snapshot rows)</summary>
         {history.length > 0 ? (
-          <table>
+          <table className="table table-striped table-hover table-sm align-middle">
             <thead>
               <tr>
                 <th>Captured</th>
@@ -1254,11 +1321,11 @@ function ContactRecordBody(props: { contactId: number; panelId: string }): React
     return (
       <section className="panel-section view-panel-body">
         <div className="section-banner">Contact record</div>
-        <p className="sub" style={{ marginTop: 10 }}>
+        <p className={dataQ.isError ? "alert alert-danger" : "sub"} style={{ marginTop: 10 }} role={dataQ.isError ? "alert" : undefined}>
           {dataQ.isError ? "This record could not be loaded." : "This contact is no longer in the data."}
         </p>
         {dataQ.isError && (
-          <button type="button" onClick={() => void dataQ.refetch()}>
+          <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => void dataQ.refetch()}>
             Retry
           </button>
         )}
@@ -1283,11 +1350,16 @@ function ContactRecordBody(props: { contactId: number; panelId: string }): React
       <div className="record-head">
         {editing ? (
           <>
-            <input value={draftName} onChange={(e) => setDraftName(e.target.value)} aria-label="Contact name" />
-            <button type="button" onClick={() => void commitName()}>
+            <input
+              className="form-control form-control-sm w-auto"
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              aria-label="Contact name"
+            />
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void commitName()}>
               Save
             </button>
-            <button type="button" onClick={() => setEditing(false)}>
+            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditing(false)}>
               Cancel
             </button>
           </>
@@ -1297,6 +1369,7 @@ function ContactRecordBody(props: { contactId: number; panelId: string }): React
             {editable && (
               <button
                 type="button"
+                className="btn btn-outline-primary btn-sm"
                 onClick={() => {
                   setDraftName(contact.name);
                   setSaveError(null);
@@ -1425,12 +1498,13 @@ export function SearchBody(): ReactElement {
       >
         <input
           type="search"
+          className="form-control form-control-sm"
           value={text}
           placeholder="Search by name, period status, or date (2026-12-01)"
           aria-label="Search"
           onChange={(e) => setText(e.target.value)}
         />
-        <button type="submit" disabled={!searching}>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={!searching}>
           Search
         </button>
       </form>
@@ -1446,7 +1520,7 @@ export function SearchBody(): ReactElement {
           <button
             key={value}
             type="button"
-            className={entity === value ? "on" : undefined}
+            className={entity === value ? "btn btn-sm btn-primary on" : "btn btn-sm btn-outline-secondary"}
             aria-pressed={entity === value}
             onClick={() => setEntity(value)}
           >
@@ -1460,9 +1534,9 @@ export function SearchBody(): ReactElement {
           Loading…
         </p>
       ) : dataQ.isError ? (
-        <div>
-          <p className="sub">Search could not load the data.</p>
-          <button type="button" onClick={() => void dataQ.refetch()}>
+        <div className="alert alert-danger" role="alert">
+          <p>Search could not load the data.</p>
+          <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => void dataQ.refetch()}>
             Retry
           </button>
         </div>

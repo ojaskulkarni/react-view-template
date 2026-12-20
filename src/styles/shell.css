@@ -87,13 +87,17 @@
 /* Contact no-access state, where the surface would be. */
 .no-access { flex: 1; min-width: 0; margin-bottom: 0; }
 
-/* Panel form controls: one quiet style for every grid. */
-.panel-section input, .panel-section select { border: 1px solid var(--line);
+/* Panel form controls: one quiet style for every grid. Step 5:
+   controls carrying Bootstrap classes (.form-control / .form-select
+   / .btn) are Bootstrap's to style — these fallback rules now
+   apply only to unclassed controls, so the two systems never
+   fight over the same element. */
+.panel-section input:not(.form-control), .panel-section select:not(.form-select) { border: 1px solid var(--line);
   border-radius: 6px; padding: 5px 8px; font: inherit; background: #fff; color: var(--ink); max-width: 100%; }
-.panel-section button { border: 1px solid var(--line); background: #fff; color: var(--ink);
+.panel-section button:not(.btn):not(.link-btn) { border: 1px solid var(--line); background: #fff; color: var(--ink);
   border-radius: 8px; padding: 6px 12px; cursor: pointer; min-height: 36px; font: inherit; }
-.panel-section button:hover { background: var(--ui-hover-bg); }
-.panel-section button:disabled { opacity: .45; cursor: default; }
+.panel-section button:not(.btn):not(.link-btn):hover { background: var(--ui-hover-bg); }
+.panel-section button:not(.btn):not(.link-btn):disabled { opacity: .45; cursor: default; }
 
 /* A name that is a link to its record: button chrome removed,
    link styling kept, for every role. */
@@ -123,11 +127,19 @@ tr.row-clickable:hover td { background: var(--ui-hover-bg); }
 .badge-reviewed { background: #e3ecf9; color: #20509e; }
 .badge-complete { background: var(--ok-bg); color: #177245; }
 
-/* Workflow progress: bar + the count as text beside it. */
+/* Workflow progress: bar + the count as text beside it. Step 5:
+   the bar itself is Bootstrap's .progress / .progress-bar now;
+   the old custom .progress-bar / .progress-fill rules were
+   removed because, loading after Bootstrap, they would have
+   restyled Bootstrap's inner bar (fixed 90px width, alt-surface
+   background) and hidden the fill. .progress-wrap stays — it is
+   the layout hook that pairs the bar with its text label. */
 .progress-wrap { display: inline-flex; align-items: center; gap: 8px; }
-.progress-bar { display: inline-block; width: 90px; height: 8px; border-radius: 999px;
-  background: var(--ui-surface-alt); border: 1px solid var(--line); overflow: hidden; }
-.progress-fill { display: block; height: 100%; background: #46648c; }
+
+/* Workflow overview (step 5): the bullet list at the top of the
+   workflow panel — one bullet per business; the name selects
+   that business's workflow, the selected bullet is bold. */
+.workflow-overview { margin: 10px 0 2px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 
 /* Workflow panel header row: selector, progress, back, saved. */
 .workflow-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 10px 0 6px; }

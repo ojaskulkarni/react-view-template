@@ -242,3 +242,22 @@ Requirements dictated by Ojas after the shell first rendered:
   locally for the demo users (admin / regular / contact), with
   real host-issued tokens when the template is embedded in the
   MVC portal — to be confirmed by Ojas.
+
+## Clarifications (Dec 19, 2026, late evening)
+From Ojas reviewing the step-4 build in the browser:
+- Bootstrap: the template UI should use Bootstrap (as
+  PayLedger does) — the hand-written shell CSS alone looks
+  plain. Adding Bootstrap is approved work.
+- Docked mode must actually dock: when a new panel is added
+  in docked mode, it must open as its own docked panel, not
+  stacked as a tab inside an existing tab group ("in a tab,
+  it should get docked"). Tabs stacking in a group is only
+  for tabbed mode. Any docked-mode path that falls back to a
+  tab (e.g. no active panel) is a bug against this rule.
+  (Rechecked by Ojas the same evening: docking works as
+  built — the note stands as the rule, no fix needed.)
+- Workflow overview bullets: the workflow panel shows a
+  bullet for each workflow (one per small business), each
+  bullet carrying that workflow's progress bar and its
+  "N of 7 steps reviewed" label; clicking a bullet selects
+  that business's workflow.

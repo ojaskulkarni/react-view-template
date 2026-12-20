@@ -12,6 +12,7 @@
   "dependencies": {
     "@reduxjs/toolkit": "^2.16.0",
     "@tanstack/react-query": "^5.108.9",
+    "bootstrap": "^5.3.3",
     "dockview": "^8.11.1",
     "dockview-react": "^8.11.1",
     "react": "^19.3.1",

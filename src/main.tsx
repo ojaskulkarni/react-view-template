@@ -3,11 +3,12 @@
 // over — PersistGate holds the first render until the persisted
 // layout has rehydrated (so the panel surface mounts once, with
 // the saved state, honoring the startup-config vs saved-state
-// rule), and dockview's stylesheet loads before the template's
-// own so the template wins ties.
+// rule), and the stylesheets load base-first — Bootstrap, then
+// dockview, then the template's own — so the template wins ties.
 //
-// Styles: dockview's theme CSS comes from the `dockview` package
-// itself; responsive.css is the template's responsive system
+// Styles: Bootstrap 5 is the base layer (step 5); dockview's
+// theme CSS comes from the `dockview-react` package;
+// responsive.css is the template's responsive system
 // (transplanted from PayLedger); shell.css is the app frame.
 
 import { StrictMode } from "react";
@@ -15,6 +16,7 @@ import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { PersistGate } from "redux-persist/integration/react";
 import { QueryClientProvider } from "@tanstack/react-query";
+import "bootstrap/dist/css/bootstrap.min.css";
 import "dockview-react/dist/styles/dockview.css";
 import "./styles/responsive.css";
 import "./styles/shell.css";

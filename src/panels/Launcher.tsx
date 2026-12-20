@@ -74,7 +74,7 @@ function AuthBlock(): ReactElement {
               ? " (read-only)"
               : " (no console access)"}
         </p>
-        <button type="button" onClick={() => dispatch(signedOut())}>
+        <button type="button" className="btn btn-sm" onClick={() => dispatch(signedOut())}>
           Sign out
         </button>
       </div>
@@ -91,7 +91,7 @@ function AuthBlock(): ReactElement {
       </p>
       {usersQ.isLoading && <p className="sub">Loading users…</p>}
       {users.map((u) => (
-        <button key={u.id} type="button" onClick={() => dispatch(signedIn(issueDemoToken(u)))}>
+        <button key={u.id} type="button" className="btn btn-sm" onClick={() => dispatch(signedIn(issueDemoToken(u)))}>
           {u.name} <span className="sub">({u.role})</span>
         </button>
       ))}
@@ -132,7 +132,7 @@ export function Launcher(props: LauncherProps): ReactElement {
           <button
             key={p.id}
             type="button"
-            className={p.id === activePanelId ? "on" : undefined}
+            className={p.id === activePanelId ? "btn btn-sm btn-primary on" : "btn btn-sm btn-outline-secondary"}
             onClick={() => openOrFocus(p)}
           >
             {p.title}
@@ -163,6 +163,7 @@ export function Launcher(props: LauncherProps): ReactElement {
       <div className="launcher-layout">
         <button
           type="button"
+          className="btn btn-sm"
           aria-expanded={props.menuOpen}
           onClick={() => props.onMenuOpenChange(!props.menuOpen)}
         >

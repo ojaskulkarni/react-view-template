@@ -296,3 +296,60 @@ Tab-close fix (Dev, same night, at Ojas's direction): shell.css now
 hides .dv-default-tab-action, so the default tab's unguarded close no
 longer exists; the header close (PANEL_HEADER_ACTIONS, facade path) is
 the only close, and the unsaved-edit guard covers every close.
+
+## Step 5 — Bootstrap (Dec 19, 2026)
+
+Bootstrap 5 is the template's base styling layer (Ojas: the
+hand-written shell CSS alone looked plain next to PayLedger, which
+layers its rules on Bootstrap 5).
+
+- package.json: "bootstrap": "^5.3.3" added to dependencies. The Mac
+  must run `npm install` before `npm run build` — that regenerates
+  package-lock.json (no lock file is delivered from staging).
+- src/main.tsx import order: bootstrap/dist/css/bootstrap.min.css
+  FIRST, then dockview's stylesheet, then responsive.css, then
+  shell.css — the template's own sheets load last so they win ties.
+- Restyled (presentation only; no logic or behavior changes):
+  bodies.tsx — every table is table table-striped table-hover
+  table-sm align-middle; row buttons are btn btn-sm (Edit
+  btn-outline-primary, Save btn-primary, Cancel
+  btn-outline-secondary, Add btn-primary, Approve btn-success);
+  inputs form-control form-control-sm, selects form-select
+  form-select-sm; status badges are badge + text-bg-secondary
+  (draft/pending), text-bg-warning (reviewed/upcoming), text-bg-success
+  (complete); the workflow progress is Bootstrap progress/progress-bar
+  with the "N of 7 steps reviewed" text kept; list and record error
+  states are alert alert-danger with a btn-outline-danger Retry.
+  Launcher.tsx — the panel list buttons are btn btn-sm (active:
+  btn-primary, keeping the .on hook), sign-in and Layout buttons are
+  btn btn-sm; the launcher's own shell.css chrome still governs
+  their box look, deliberately.
+- Workflow overview (same pass, Ojas's add): the top of the
+  Workflow panel now carries a bullet list, one bullet per
+  business — the name is a link-button that selects that business
+  (the same workflowBusinessSelected state the selector uses, and
+  it clears an open row edit just like the selector), followed by
+  that business's progress bar and "N of 7 steps reviewed" text
+  (the shared WorkflowProgress component). The selected business's
+  bullet is fw-bold. Presentation + selection only; step editing,
+  the step-1 scheduling rule, and Approve are untouched.
+- Read-only parity (Ojas's note): signed-out and regular-user
+  views render the SAME Bootstrap classes — tables, badges, and
+  progress are outside every `editable` conditional in bodies.tsx;
+  the role gate only removes the Actions column and the edit/add/
+  approve controls, never the styling.
+- shell.css: everything kept, including .dv-default-tab-action.
+  Two surgical adjustments: (1) the generic .panel-section
+  input/select/button fallback rules are now scoped with
+  :not(.form-control)/:not(.form-select)/:not(.btn):not(.link-btn)
+  so they style only unclassed controls and never flatten a
+  Bootstrap control (they load after Bootstrap and would otherwise
+  win on specificity); (2) the legacy .progress-bar/.progress-fill
+  rules were removed — superseded by Bootstrap's progress markup
+  and actively harmful to it — while .progress-wrap (the layout
+  hook pairing bar + text) stays. A .workflow-overview rule was
+  added for the new bullet list.
+- App.tsx deliberately unchanged: the contact no-access state
+  keeps .panel-section (alert-warning would only half-apply —
+  responsive.css's .panel-section background loads after Bootstrap
+  and wins, leaving warning-colored text on a white card).
