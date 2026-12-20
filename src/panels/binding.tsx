@@ -55,6 +55,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MutableRefObject,
@@ -97,6 +98,7 @@ import {
 } from "./engine";
 import { ViewPanel, type ViewPanelParams } from "./ViewPanel";
 import {
+  PANEL_REGISTRY,
   layoutChanged,
   selectArrangementRequest,
   selectEnvelope,
@@ -246,12 +248,17 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   const sessionRef = useRef<FloatingMaximizeSession | null>(null);
   const maxAppliedSizeRef = useRef<{ width: number; height: number } | null>(null);
   const maxListenersRef = useRef<Set<() => void>>(new Set());
-  const overlayOpenRef = useRef<boolean>(false);
-  const askOpenRef = useRef<boolean>(false);
+  const overlayOpenRef = useRef<boolean>(props.overlayOpen ?? false);
+  const askOpenRef = useRef<boolean>(props.askOpen ?? false);
   const envelopeRef = useRef<DockviewLayoutEnvelope>(envelope);
-  envelopeRef.current = envelope;
-  overlayOpenRef.current = props.overlayOpen ?? false;
-  askOpenRef.current = props.askOpen ?? false;
+  const engineHolderRef = useRef<MutableRefObject<PanelEngineFacade | null>>(props.engineRef);
+
+  useLayoutEffect(() => {
+    envelopeRef.current = envelope;
+    overlayOpenRef.current = props.overlayOpen ?? false;
+    askOpenRef.current = props.askOpen ?? false;
+    engineHolderRef.current = props.engineRef;
+  });
 
   // ------------------------------------------------------ geometry
   // The desktop area is THIS surface's element, measured fresh at
@@ -410,12 +417,17 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     runMaximizeCorrection(session.panelId, request);
   };
   const reapplyRef = useRef(reapplyFloatingMaximize);
-  reapplyRef.current = reapplyFloatingMaximize;
+  useLayoutEffect(() => {
+    reapplyRef.current = reapplyFloatingMaximize;
+  });
 
   // -------------------------------------------------------- facade
 
   const descriptorFor = (panel: { id: string; title: string }): ViewPanelDescriptor => {
-    const known = descriptorsRef.current.get(panel.id) ?? envelopeRef.current.panels.find((d) => d.id === panel.id);
+    const known =
+      descriptorsRef.current.get(panel.id) ??
+      envelopeRef.current.panels.find((d) => d.id === panel.id) ??
+      PANEL_REGISTRY.find((d) => d.id === panel.id);
     if (known) return known;
     return { id: panel.id, kind: "panel", title: panel.title };
   };
@@ -591,7 +603,7 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     apiRef.current = api;
     const facade = buildFacade(api);
     facadeRef.current = facade;
-    props.engineRef.current = facade;
+    engineHolderRef.current.current = facade;
 
     const rt: BindingRuntime = {
       facade,
@@ -652,7 +664,7 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   // Reset layout / Dock, dispatched from the launcher: rebuild the
   // arrangement from the envelope's panels, fully docked.
 
-  const lastRequestIdRef = useRef(0);
+  const lastRequestIdRef = useRef(arrangementRequest?.id ?? 0);
   useEffect(() => {
     if (!arrangementRequest || arrangementRequest.id === lastRequestIdRef.current) return;
     lastRequestIdRef.current = arrangementRequest.id;

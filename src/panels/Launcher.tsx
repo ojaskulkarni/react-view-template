@@ -19,7 +19,7 @@
 // collapses the surface under it on narrow screens is a host
 // choice; the launcher itself is always the navigation).
 
-import type { MutableRefObject, ReactElement } from "react";
+import { useEffect, type MutableRefObject, type ReactElement } from "react";
 import {
   openViewEntriesFromPanels,
   type PanelEngineFacade,
@@ -47,6 +47,16 @@ export function Launcher(props: LauncherProps): ReactElement {
   const panels = useAppSelector(selectPanels);
   const activePanelId = useAppSelector(selectActivePanelId);
   const openEntries = openViewEntriesFromPanels(panels, activePanelId);
+  const { menuOpen, onMenuOpenChange } = props;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onMenuOpenChange(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen, onMenuOpenChange]);
 
   const openOrFocus = (panel: { id: string; title: string }) => {
     props.engineRef.current?.openPanel({ id: panel.id, title: panel.title });
