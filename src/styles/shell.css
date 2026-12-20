@@ -1,0 +1,65 @@
+/* React View Template — app shell layout.
+   The shell is a full-viewport column: the header band on top,
+   then a row — launcher on the left, the panel surface filling
+   the rest. The surface element IS the desktop area the binding
+   measures, so it must have a real height: the flex chain below
+   (100vh → flex:1 → min-height:0) is what guarantees it.
+   Panel-content styling lives in responsive.css; this file is
+   only the frame. */
+
+.app-shell { display: flex; flex-direction: column; height: 100vh; }
+.app-shell .app-header { margin: 12px 12px 0; flex: none; }
+.app-body { flex: 1; display: flex; min-height: 0; padding: 12px; gap: 12px; }
+
+/* Launcher — the left side view / menu. */
+.launcher { width: 232px; flex: none; display: flex; flex-direction: column; gap: 14px;
+  background: #fff; border: 1px solid var(--line); border-radius: 14px;
+  padding: 14px; box-shadow: var(--card-shadow); overflow-y: auto; }
+.launcher-panels { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.launcher-panels button { width: 100%; text-align: left; }
+.launcher-open h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); }
+.launcher-open ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.launcher-open button { width: 100%; text-align: left; border: 1px solid var(--line);
+  background: #fff; color: var(--ink); border-radius: 10px; padding: 8px 12px; cursor: pointer;
+  min-height: 40px; display: flex; flex-direction: column; gap: 2px; font: inherit; }
+.launcher-open button:hover { background: var(--ui-hover-bg); }
+.launcher-open button.on { background: #46648c; color: #fff; border-color: #46648c; font-weight: 700; }
+.launcher-open button.on .sub { color: #dbe4f0; }
+.launcher-layout { margin-top: auto; position: relative; }
+.launcher-layout > button { width: 100%; border: 1px solid var(--line); background: #fff;
+  color: var(--ink); border-radius: 999px; padding: 9px 16px; cursor: pointer; min-height: 42px; font: inherit; }
+.launcher-layout > button:hover { background: var(--ui-hover-bg); }
+.launcher-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px);
+  background: #fff; border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: var(--card-shadow); padding: 6px; display: flex; flex-direction: column; gap: 4px; z-index: 40; }
+.launcher-menu button { border: 0; background: transparent; color: var(--ink); text-align: left;
+  padding: 9px 12px; border-radius: 8px; cursor: pointer; min-height: 40px; font: inherit; }
+.launcher-menu button:hover { background: var(--ui-hover-bg); }
+
+/* Panel surface — the desktop area. Dockview's root fills it. */
+.panel-surface { flex: 1; min-width: 0; position: relative; background: #fff;
+  border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  box-shadow: var(--card-shadow); }
+.panel-surface > div { height: 100%; }
+
+/* Panel bodies scroll inside the panel, never the page. */
+.view-panel { height: 100%; overflow: auto; padding: 12px; }
+.view-panel-body { margin-bottom: 0; }
+
+/* The framework header-action slot: the template's maximize /
+   close pair. */
+.rvt-header-actions { display: flex; gap: 2px; align-items: center; height: 100%; }
+.rvt-header-actions button { border: 0; background: transparent; color: inherit; cursor: pointer;
+  width: 28px; height: 28px; border-radius: 6px; font-size: 13px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; }
+.rvt-header-actions button:hover { background: var(--ui-hover-bg); }
+.rvt-header-actions button:disabled { opacity: .4; cursor: default; }
+
+/* Narrow screens: the launcher stacks above the surface. */
+@media (max-width: 640px) {
+  .app-body { flex-direction: column; }
+  .launcher { width: 100%; }
+  .launcher-panels { flex-direction: row; flex-wrap: wrap; }
+  .launcher-panels button { width: auto; flex: 1 1 auto; }
+}

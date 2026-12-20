@@ -1,0 +1,729 @@
+// -------------------------------------------------------- binding
+// The React binding: a DockviewReact host that implements the
+// engine's PanelEngineFacade over the dockview 8.11.1 api. This is
+// the ONLY module that imports dockview — the engine core stays
+// import-free, and every other component talks to the facade
+// (open / focus / close / serialize / restore), never to Dockview.
+//
+// The obligations this file discharges (ADAPTATION-NOTES.md,
+// "What the facade still expects a React binding layer to
+// provide"), each marked inline where it lands:
+//
+//   1. DockviewReact with defaultRenderer "always" and ONE content
+//      component, registered under PANEL_ENGINE.contentComponent
+//      ("viewPanel").
+//   2. Add-or-focus on open, decided by the engine's
+//      viewPanelAction / recordPanelAction — never a duplicate.
+//   3. ONE close path: every close (header button, Escape, bulk
+//      closes) goes through facade.closePanel → panel.api.close();
+//      bulk closes iterate it over the engine's target sets.
+//   4. The active panel comes from the framework's
+//      active-panel-change event, never from home-grown listeners.
+//   5. serialize / restore wrap api.toJSON() / api.fromJSON() in
+//      the engine envelope (serializeDockviewLayout /
+//      parseDockviewLayout).
+//   6. Header chrome renders PANEL_HEADER_ACTIONS' framework pair
+//      (maximize / close) in the framework's header-action slot,
+//      driven through the framework — grid groups through the
+//      group api's maximize; floating groups (which the framework
+//      cannot maximize) through the engine's own geometry pair.
+//      Panel content carries no title bar of its own
+//      (viewPanelHeaderCount = 1). The template's spec'd chrome is
+//      maximize + close ONLY; the engine's library actions (back,
+//      dock, refresh, …) get their buttons when their behaviors
+//      land with the step-4 panels.
+//   7. Desktop-area geometry is MEASURED (the surface element's
+//      bounding box, re-measured on resize); a ResizeObserver
+//      drives remaximizedRequest while a floating-maximize
+//      session is live.
+//   8. The Escape rule is the engine's escapeClosesPanel, with
+//      `askOpen` left as a host prop (PanelSurfaceProps.askOpen)
+//      and `overlayOpen` fed by the host (the launcher menu).
+//   9. Persistence is the host's job: this component dispatches
+//      every serialized change to the Redux layout slice
+//      (redux-persist does the storing); rehydration arrives as
+//      the envelope prop on mount.
+//
+// Floating maximize follows the dashboard library's proven v7
+// binding shape, re-derived here in miniature: capture the panel's
+// LIVE overlay geometry at maximize time into a session, fill the
+// measured area via maximizedRequestGeometry, self-correct with
+// nextMaximizeCorrection (bounded), re-apply on resize via
+// remaximizedRequest, restore exactly via sessionRestoreGeometry.
+// Geometry is applied with api.addFloatingGroup — the framework's
+// own call for placing a floating group.
+
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type ReactElement,
+} from "react";
+import {
+  DockviewReact,
+  themeLight,
+  type DockviewApi,
+  type DockviewReadyEvent,
+  type IDockviewHeaderActionsProps,
+  type IDockviewPanel,
+  type SerializedDockview,
+} from "dockview-react";
+import {
+  PANEL_ENGINE,
+  PANEL_HEADER_ACTIONS,
+  bringPanelToFront,
+  cascadeFloatingGroupsInArea,
+  desktopSpaceGeometry,
+  dockedPanelPosition,
+  escapeClosesPanel,
+  floatingMaximizeSession,
+  maximizedRequestGeometry,
+  nextMaximizeCorrection,
+  panelIdsForCloseAll,
+  panelIdsForCloseOthers,
+  parseDockviewLayout,
+  remaximizedRequest,
+  restoredFloatingGeometry,
+  serializeDockviewLayout,
+  sessionRestoreGeometry,
+  viewPanelAction,
+  type DesktopArea,
+  type DockviewLayoutEnvelope,
+  type FloatingGeometry,
+  type FloatingMaximizeSession,
+  type PanelEngineFacade,
+  type ViewPanelDescriptor,
+} from "./engine";
+import { ViewPanel, type ViewPanelParams } from "./ViewPanel";
+import {
+  layoutChanged,
+  selectArrangementRequest,
+  selectEnvelope,
+  selectPanels,
+} from "../store/layoutSlice";
+import { useAppDispatch, useAppSelector } from "../store/store";
+
+// ------------------------------------------------------------ runtime
+// The live binding's shared state, reached by the header-action
+// component (which Dockview renders through its own portal, outside
+// this component's closure). One panel surface per app, so one
+// runtime; PanelSurface installs it on ready and clears it on
+// unmount.
+
+interface BindingRuntime {
+  facade: PanelEngineFacade;
+  /** Toggle maximize for a panel: framework maximize for grid
+   * groups, the engine geometry pair for floating groups. */
+  toggleMaximize: (panelId: string) => void;
+  isMaximized: (panelId: string) => boolean;
+  /** Subscribe to floating-maximize session changes (the header
+   * button's label depends on them). Returns the unsubscribe. */
+  subscribeMaximize: (listener: () => void) => () => void;
+}
+
+let runtime: BindingRuntime | null = null;
+
+// ------------------------------------------------------- header chrome
+// PANEL_HEADER_ACTIONS' framework pair, rendered in the framework's
+// right header-action slot. Maximize/close are driven through the
+// framework via the facade — never re-implemented here.
+
+function PanelHeaderActions(props: IDockviewHeaderActionsProps): ReactElement {
+  const [, setTick] = useState(0);
+  const force = () => setTick((t) => t + 1);
+  // Re-render when this group's active panel changes, when a grid
+  // group maximizes/un-maximizes, and when a floating-maximize
+  // session opens or closes.
+  useEffect(() => {
+    const disposables: { dispose?: () => void }[] = [];
+    try {
+      disposables.push(props.group.api.onDidActivePanelChange(() => force()));
+    } catch {
+      /* event unavailable — the button state refreshes on clicks */
+    }
+    const api = props.containerApi as unknown as {
+      onDidMaximizedGroupChange?: (cb: () => void) => { dispose?: () => void };
+    };
+    try {
+      if (api.onDidMaximizedGroupChange) disposables.push(api.onDidMaximizedGroupChange(() => force()));
+    } catch {
+      /* optional event — see BINDING-NOTES */
+    }
+    const unsub = runtime?.subscribeMaximize(force) ?? (() => undefined);
+    return () => {
+      unsub();
+      for (const d of disposables) {
+        try {
+          d.dispose?.();
+        } catch {
+          /* already disposed */
+        }
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.group, props.containerApi]);
+
+  const activePanel: IDockviewPanel | undefined = props.group.activePanel;
+  const panelId = activePanel?.id;
+  const rt = runtime;
+  const maximized = panelId && rt ? rt.isMaximized(panelId) : false;
+
+  return (
+    <div className="rvt-header-actions">
+      {PANEL_HEADER_ACTIONS.filter((a) => a.providedBy === "framework").map((a) => {
+        if (a.action === "maximize") {
+          return (
+            <button
+              key={a.action}
+              type="button"
+              title={a.label}
+              aria-label={a.label}
+              disabled={!panelId || !rt}
+              onClick={() => {
+                if (panelId && rt) rt.toggleMaximize(panelId);
+                force();
+              }}
+            >
+              {maximized ? "❐" : "▢"}
+            </button>
+          );
+        }
+        // a.action === "close" — the one close path.
+        return (
+          <button
+            key={a.action}
+            type="button"
+            title={a.label}
+            aria-label={a.label}
+            disabled={!panelId || !rt}
+            onClick={() => {
+              if (panelId && rt) rt.facade.closePanel(panelId);
+            }}
+          >
+            ✕
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const PANEL_COMPONENTS = {
+  [PANEL_ENGINE.contentComponent]: ViewPanel,
+};
+
+// ------------------------------------------------------------ surface
+
+export interface PanelSurfaceProps {
+  /** The host's handle on the facade: assigned on ready, cleared
+   * on unmount. The launcher (and step-4 panels) open and focus
+   * panels through it. */
+  engineRef: MutableRefObject<PanelEngineFacade | null>;
+  /** A host overlay (the launcher's layout menu, a dialog) is
+   * open: it takes Escape first (escapeClosesPanel). */
+  overlayOpen?: boolean;
+  /** The host's assistant/query overlay slot in the Escape rule —
+   * left as a prop for the host to fill, exactly as the engine
+   * keeps it a slot. */
+  askOpen?: boolean;
+}
+
+export function PanelSurface(props: PanelSurfaceProps): ReactElement {
+  const dispatch = useAppDispatch();
+  const envelope = useAppSelector(selectEnvelope);
+  const panels = useAppSelector(selectPanels);
+  const arrangementRequest = useAppSelector(selectArrangementRequest);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const apiRef = useRef<DockviewApi | null>(null);
+  const facadeRef = useRef<PanelEngineFacade | null>(null);
+  const runtimeRef = useRef<BindingRuntime | null>(null);
+  const descriptorsRef = useRef<Map<string, ViewPanelDescriptor>>(new Map());
+  const activeRef = useRef<string | null>(null);
+  const zOrderRef = useRef<string[]>([]);
+  const lastDispatchedRef = useRef<string>("");
+  const sessionRef = useRef<FloatingMaximizeSession | null>(null);
+  const maxAppliedSizeRef = useRef<{ width: number; height: number } | null>(null);
+  const maxListenersRef = useRef<Set<() => void>>(new Set());
+  const overlayOpenRef = useRef<boolean>(false);
+  const askOpenRef = useRef<boolean>(false);
+  const envelopeRef = useRef<DockviewLayoutEnvelope>(envelope);
+  envelopeRef.current = envelope;
+  overlayOpenRef.current = props.overlayOpen ?? false;
+  askOpenRef.current = props.askOpen ?? false;
+
+  // ------------------------------------------------------ geometry
+  // The desktop area is THIS surface's element, measured fresh at
+  // every use — never cached across a resize or a scroll.
+
+  const measureArea = (): DesktopArea | null => {
+    const el = containerRef.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0) || !(r.height > 0)) return null;
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  };
+
+  /** A panel's LIVE floating geometry in page coordinates: the
+   * bounding box of the floating overlay element the framework
+   * actually rendered. Measured, never reconstructed. */
+  const liveFloatingGeometry = (panelId: string): FloatingGeometry | null => {
+    try {
+      const p = apiRef.current?.getPanel(panelId);
+      const groupEl = (p?.group as unknown as { element?: HTMLElement } | undefined)?.element;
+      const overlayEl = groupEl?.closest(".dv-resize-container");
+      if (!overlayEl) return null;
+      const r = overlayEl.getBoundingClientRect();
+      if (!(r.width > 0) || !(r.height > 0)) return null;
+      return { x: r.left, y: r.top, width: r.width, height: r.height };
+    } catch {
+      return null;
+    }
+  };
+
+  /** Fallback geometry read: the serialized arrangement's floating
+   * group entry for this panel (desktop space already). */
+  const serializedFloatingGeometry = (panelId: string): FloatingGeometry | null => {
+    const api = apiRef.current;
+    if (!api) return null;
+    try {
+      const json = api.toJSON() as unknown as {
+        floatingGroups?: { data?: { views?: string[] }; position?: Record<string, number | undefined> }[];
+      };
+      const fg = (json.floatingGroups ?? []).find((f) => f.data?.views?.includes(panelId));
+      if (!fg?.position) return null;
+      const pos = fg.position;
+      const width = pos.width ?? 0;
+      const height = pos.height ?? 0;
+      return {
+        x: typeof pos.left === "number" ? pos.left : Math.max(0, api.width - (pos.right ?? 0) - width),
+        y: typeof pos.top === "number" ? pos.top : Math.max(0, api.height - (pos.bottom ?? 0) - height),
+        width,
+        height,
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const notifyMaximize = () => {
+    for (const l of maxListenersRef.current) l();
+  };
+
+  // ------------------------------------------- floating maximize
+  // The framework cannot maximize a floating group, so the fill is
+  // the engine's geometry pair, applied through the framework's
+  // own addFloatingGroup. One session at a time.
+
+  const restoreFloatingMaximize = () => {
+    const session = sessionRef.current;
+    if (!session) return;
+    sessionRef.current = null;
+    maxAppliedSizeRef.current = null;
+    const api = apiRef.current;
+    const p = api?.getPanel(session.panelId);
+    if (api && p && p.api.location.type === "floating") {
+      const area = measureArea();
+      const back = area
+        ? sessionRestoreGeometry(session, area)
+        : restoredFloatingGeometry({ id: session.panelId, ...session.restore }, { width: api.width, height: api.height });
+      try {
+        api.addFloatingGroup(p.group, { x: back.x, y: back.y, width: back.width, height: back.height });
+      } catch {
+        /* best-effort: the panel keeps its current geometry */
+      }
+    }
+    notifyMaximize();
+  };
+
+  const runMaximizeCorrection = (panelId: string, initialRequest: FloatingGeometry) => {
+    let requested = initialRequest;
+    let steps = 0;
+    const step = () => {
+      if (sessionRef.current?.panelId !== panelId) return;
+      const target = measureArea();
+      const live = liveFloatingGeometry(panelId);
+      const api = apiRef.current;
+      const p = api?.getPanel(panelId);
+      if (!target || !live || !api || !p || p.api.location.type !== "floating") return;
+      const next = nextMaximizeCorrection(requested, live, target);
+      if (!next) return;
+      requested = next;
+      try {
+        api.addFloatingGroup(p.group, { x: next.x, y: next.y, width: next.width, height: next.height });
+      } catch {
+        return;
+      }
+      steps += 1;
+      if (steps < 4) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+
+  const applyFloatingMaximize = (panelId: string) => {
+    const api = apiRef.current;
+    const p = api?.getPanel(panelId);
+    if (!api || !p || p.api.location.type !== "floating") return;
+    if (sessionRef.current && sessionRef.current.panelId !== panelId) restoreFloatingMaximize();
+    if (sessionRef.current?.panelId === panelId) return;
+    const area = measureArea();
+    const live = area ? liveFloatingGeometry(panelId) : null;
+    const captured =
+      live && area
+        ? desktopSpaceGeometry(live, area)
+        : (serializedFloatingGeometry(panelId) ?? { x: 24, y: 24, width: 640, height: 420 });
+    sessionRef.current = floatingMaximizeSession(panelId, captured, area ?? { width: api.width, height: api.height });
+    const full = area ? maximizedRequestGeometry(area, area) : { x: 0, y: 0, width: api.width, height: api.height };
+    try {
+      api.addFloatingGroup(p.group, { x: full.x, y: full.y, width: full.width, height: full.height });
+    } catch {
+      sessionRef.current = null;
+      return;
+    }
+    maxAppliedSizeRef.current = area ? { width: area.width, height: area.height } : { width: api.width, height: api.height };
+    notifyMaximize();
+    if (area) runMaximizeCorrection(panelId, full);
+  };
+
+  /** Resize re-application: while a session is live, every
+   * container resize re-derives the fill from the CURRENT area
+   * (remaximizedRequest). The 1px guard keeps a sub-pixel layout
+   * wobble from chasing its own resize events. */
+  const reapplyFloatingMaximize = () => {
+    const session = sessionRef.current;
+    if (!session) return;
+    const api = apiRef.current;
+    const p = api?.getPanel(session.panelId);
+    if (!api || !p || p.api.location.type !== "floating") return;
+    const area = measureArea();
+    if (!area) return;
+    const applied = maxAppliedSizeRef.current;
+    if (applied && Math.abs(applied.width - area.width) <= 1 && Math.abs(applied.height - area.height) <= 1) return;
+    maxAppliedSizeRef.current = { width: area.width, height: area.height };
+    const request = remaximizedRequest(session, area, area);
+    try {
+      api.addFloatingGroup(p.group, { x: request.x, y: request.y, width: request.width, height: request.height });
+    } catch {
+      return;
+    }
+    runMaximizeCorrection(session.panelId, request);
+  };
+  const reapplyRef = useRef(reapplyFloatingMaximize);
+  reapplyRef.current = reapplyFloatingMaximize;
+
+  // -------------------------------------------------------- facade
+
+  const descriptorFor = (panel: { id: string; title: string }): ViewPanelDescriptor => {
+    const known = descriptorsRef.current.get(panel.id) ?? envelopeRef.current.panels.find((d) => d.id === panel.id);
+    if (known) return known;
+    return { id: panel.id, kind: "panel", title: panel.title };
+  };
+
+  const syncLayout = () => {
+    const facade = facadeRef.current;
+    if (!facade) return;
+    const next = facade.serialize();
+    const key = JSON.stringify(next);
+    if (key === lastDispatchedRef.current) return;
+    lastDispatchedRef.current = key;
+    dispatch(layoutChanged(next));
+  };
+
+  const buildFacade = (api: DockviewApi): PanelEngineFacade => {
+    const openPanel: PanelEngineFacade["openPanel"] = (panel) => {
+      const descriptor = descriptorFor(panel);
+      descriptorsRef.current.set(descriptor.id, descriptor);
+      const decision = viewPanelAction(
+        api.panels.map((p) => p.id),
+        descriptor,
+      );
+      if (decision.action === "focus") {
+        api.getPanel(descriptor.id)?.api.setActive();
+        zOrderRef.current = bringPanelToFront(zOrderRef.current, descriptor.id);
+        syncLayout();
+        return { action: "focused", panelId: descriptor.id };
+      }
+      api.addPanel({
+        id: descriptor.id,
+        component: PANEL_ENGINE.contentComponent,
+        title: descriptor.title,
+        params: { descriptor } satisfies ViewPanelParams,
+      });
+      zOrderRef.current = bringPanelToFront(zOrderRef.current, descriptor.id);
+      syncLayout();
+      return { action: "added", panelId: descriptor.id };
+    };
+
+    const closePanel: PanelEngineFacade["closePanel"] = (panelId) => {
+      const p = api.getPanel(panelId);
+      if (!p) return false;
+      if (sessionRef.current?.panelId === panelId) {
+        sessionRef.current = null;
+        maxAppliedSizeRef.current = null;
+        notifyMaximize();
+      }
+      p.api.close();
+      descriptorsRef.current.delete(panelId);
+      zOrderRef.current = zOrderRef.current.filter((id) => id !== panelId);
+      syncLayout();
+      return true;
+    };
+
+    const facade: PanelEngineFacade = {
+      openPanel,
+      focusPanel: (panelId) => {
+        const p = api.getPanel(panelId);
+        if (!p) return false;
+        p.api.setActive();
+        zOrderRef.current = bringPanelToFront(zOrderRef.current, panelId);
+        return true;
+      },
+      closePanel,
+      closeAllPanels: () => {
+        const targets = panelIdsForCloseAll(api.panels.map((p) => p.id));
+        return targets.filter((id) => closePanel(id));
+      },
+      closeOtherPanels: (keepPanelId) => {
+        const targets = panelIdsForCloseOthers(
+          api.panels.map((p) => p.id),
+          keepPanelId,
+        );
+        return targets.filter((id) => closePanel(id));
+      },
+      activePanelId: () => activeRef.current ?? api.activePanel?.id ?? null,
+      cascade: () => {
+        const area = measureArea();
+        if (!area) return;
+        const floating = api.groups.filter((g) => g.api.location.type === "floating");
+        const geometries = floating
+          .map((g) => {
+            const panelId = g.activePanel?.id;
+            if (!panelId) return null;
+            const live = liveFloatingGeometry(panelId);
+            const geo = live ?? serializedFloatingGeometry(panelId);
+            if (!geo) return null;
+            // cascade works in page space; serialized geometry is
+            // already desktop space, so lift it to page space first.
+            const page = live ? geo : { ...geo, x: geo.x + area.left, y: geo.y + area.top };
+            return { id: g.id, x: page.x, y: page.y, width: page.width, height: page.height };
+          })
+          .filter((g): g is NonNullable<typeof g> => g != null);
+        const placed = cascadeFloatingGroupsInArea(geometries, area);
+        for (const g of placed) {
+          const group = api.groups.find((x) => x.id === g.id);
+          if (!group) continue;
+          const desktop = desktopSpaceGeometry(g, area);
+          try {
+            api.addFloatingGroup(group, { x: desktop.x, y: desktop.y, width: desktop.width, height: desktop.height });
+          } catch {
+            /* best-effort per group */
+          }
+        }
+        syncLayout();
+      },
+      serialize: () =>
+        serializeDockviewLayout(
+          api.toJSON(),
+          activeRef.current ?? api.activePanel?.id ?? "",
+          api.panels
+            .map((p) => descriptorsRef.current.get(p.id) ?? envelopeRef.current.panels.find((d) => d.id === p.id))
+            .filter((d): d is ViewPanelDescriptor => d != null),
+        ),
+      restore: (env) => restoreEnvelope(env),
+    };
+    return facade;
+  };
+
+  /** Build the arrangement from a descriptor list: the docked
+   * two-column rule (dockedPanelPosition) — panel 0 alone, panel 1
+   * right of it, every later panel below the one two back. */
+  const buildFromPanels = (api: DockviewApi, list: readonly ViewPanelDescriptor[]) => {
+    api.clear();
+    descriptorsRef.current = new Map(list.map((d) => [d.id, d]));
+    list.forEach((descriptor, index) => {
+      const pos = dockedPanelPosition(index);
+      const reference = pos ? list[pos.referenceIndex] : undefined;
+      api.addPanel({
+        id: descriptor.id,
+        component: PANEL_ENGINE.contentComponent,
+        title: descriptor.title,
+        params: { descriptor } satisfies ViewPanelParams,
+        ...(pos && reference
+          ? { position: { direction: pos.direction, referencePanel: reference.id } }
+          : {}),
+      });
+    });
+    const active = envelopeRef.current.activePanelId;
+    if (active && list.some((d) => d.id === active)) api.getPanel(active)?.api.setActive();
+    zOrderRef.current = list.map((d) => d.id);
+  };
+
+  const restoreEnvelope = (env: DockviewLayoutEnvelope) => {
+    const api = apiRef.current;
+    if (!api) return;
+    const parsed = parseDockviewLayout(JSON.stringify(env));
+    const target = parsed.envelope;
+    descriptorsRef.current = new Map(target.panels.map((d) => [d.id, d]));
+    if (target.dockview != null && !parsed.reset) {
+      try {
+        api.fromJSON(target.dockview as SerializedDockview);
+        zOrderRef.current = bringPanelToFront(
+          target.panels.map((d) => d.id),
+          target.activePanelId,
+        );
+        activeRef.current = target.activePanelId || null;
+        syncLayout();
+        return;
+      } catch {
+        /* an arrangement the framework rejects rebuilds from the
+           panels — the descriptors are the content truth */
+      }
+    }
+    buildFromPanels(api, target.panels);
+    syncLayout();
+  };
+
+  // --------------------------------------------------------- ready
+
+  const onReady = (event: DockviewReadyEvent) => {
+    const api = event.api;
+    apiRef.current = api;
+    const facade = buildFacade(api);
+    facadeRef.current = facade;
+    props.engineRef.current = facade;
+
+    const rt: BindingRuntime = {
+      facade,
+      toggleMaximize: (panelId) => {
+        const p = api.getPanel(panelId);
+        if (!p) return;
+        const location = p.api.location.type;
+        if (location === "grid") {
+          if (p.group.api.isMaximized()) p.group.api.exitMaximized();
+          else p.group.api.maximize();
+        } else if (location === "floating") {
+          if (sessionRef.current?.panelId === panelId) restoreFloatingMaximize();
+          else applyFloatingMaximize(panelId);
+        }
+        syncLayout();
+      },
+      isMaximized: (panelId) => {
+        const p = api.getPanel(panelId);
+        if (!p) return false;
+        if (p.api.location.type === "grid") return p.group.api.isMaximized();
+        if (p.api.location.type === "floating") return sessionRef.current?.panelId === panelId;
+        return false;
+      },
+      subscribeMaximize: (listener) => {
+        maxListenersRef.current.add(listener);
+        return () => {
+          maxListenersRef.current.delete(listener);
+        };
+      },
+    };
+    runtimeRef.current = rt;
+    runtime = rt;
+
+    // Obligation 4: the active panel from the framework's event.
+    api.onDidActivePanelChange((e) => {
+      activeRef.current = e.panel?.id ?? null;
+      if (e.panel) zOrderRef.current = bringPanelToFront(zOrderRef.current, e.panel.id);
+      syncLayout();
+    });
+    api.onDidRemovePanel((panel) => {
+      zOrderRef.current = zOrderRef.current.filter((id) => id !== panel.id);
+      if (sessionRef.current?.panelId === panel.id) {
+        sessionRef.current = null;
+        maxAppliedSizeRef.current = null;
+        notifyMaximize();
+      }
+    });
+    // Every layout change re-serializes into the store (the
+    // event is the framework's coalesced aggregation).
+    api.onDidLayoutChange(() => syncLayout());
+
+    // Initial restore: the persisted envelope (PersistGate has
+    // already rehydrated it), or the startup config it carries.
+    restoreEnvelope(envelopeRef.current);
+  };
+
+  // ------------------------------------------- arrangement requests
+  // Reset layout / Dock, dispatched from the launcher: rebuild the
+  // arrangement from the envelope's panels, fully docked.
+
+  const lastRequestIdRef = useRef(0);
+  useEffect(() => {
+    if (!arrangementRequest || arrangementRequest.id === lastRequestIdRef.current) return;
+    lastRequestIdRef.current = arrangementRequest.id;
+    const api = apiRef.current;
+    if (!api) return;
+    sessionRef.current = null;
+    maxAppliedSizeRef.current = null;
+    buildFromPanels(api, envelopeRef.current.panels);
+    syncLayout();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrangementRequest]);
+
+  // ------------------------------------------------------ observers
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => reapplyRef.current());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Obligation 8: Escape closes the ACTIVE panel, through the one
+  // close path — unless a host overlay (or the ask slot) is open.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const facade = facadeRef.current;
+      if (!facade) return;
+      const active = facade.activePanelId();
+      if (
+        escapeClosesPanel({
+          overlayOpen: overlayOpenRef.current,
+          askOpen: askOpenRef.current,
+          activePanelId: active,
+        }) &&
+        active
+      ) {
+        facade.closePanel(active);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Dockview 8's useKeptInstance preserves the Dockview instance across
+  // React 19 StrictMode's simulated unmount/remount without re-firing
+  // onReady, so re-install the facade and runtime handles on effect replay.
+  useEffect(() => {
+    const engineRef = props.engineRef;
+    if (facadeRef.current) engineRef.current = facadeRef.current;
+    if (runtimeRef.current) runtime = runtimeRef.current;
+    return () => {
+      if (engineRef.current === facadeRef.current) engineRef.current = null;
+      if (runtime === runtimeRef.current) runtime = null;
+    };
+  }, [props.engineRef]);
+
+  // `panels` is subscribed so a rehydrated store re-renders the
+  // surface before onReady restores from the same envelope.
+  void panels;
+
+  return (
+    <div className="panel-surface" ref={containerRef}>
+      <DockviewReact
+        theme={themeLight}
+        components={PANEL_COMPONENTS}
+        rightHeaderActionsComponent={PanelHeaderActions}
+        onReady={onReady}
+        defaultRenderer="always"
+      />
+    </div>
+  );
+}

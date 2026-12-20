@@ -6,6 +6,9 @@ React Dashboard Template, but for the tabbed views/cards/tables shape
 (PayLedger, GC portal) instead of Dockview panels and charts.
 
 ## Settled
+- Build approach (decided Dec 19, 2026): a fresh standalone template,
+  pulling the Dockview panel code from the Dashboard Template — not
+  an extraction of the portal pattern from PayLedger.
 - Name: React View Template (alternatives considered: React App Template,
   React Console Template — "React View Template" is the name).
 - Responsive: compatible with mobile view and tablet view (plus desktop).
@@ -38,6 +41,35 @@ React Dashboard Template, but for the tabbed views/cards/tables shape
 - Host integration: talks closely with a .NET MVC portal — built to
   embed in an MVC host, the way the Dashboard Template supports
   Vite/MVC hosts.
+
+## Transplant sources (Dec 19, 2026)
+The fresh scaffold is filled from two existing codebases, file by
+file, with domain specifics stripped:
+- From the React Dashboard Template: the Dockview engine
+  (library/src/dockview.ts) — panel docking, layout save/restore,
+  the startup-config vs saved-state rule, maximize/restore — plus
+  its test file (library/tests/dockview-engine.test.ts), adapted.
+  No chart panels or chart code come across; panels are lists only.
+- From PayLedger: src/index.css (the mobile/tablet responsive
+  system — breakpoints 900px/640px, in-card table scrolling, tap
+  targets), the inline edit patterns from PeriodView.tsx and
+  App.tsx, the expandable-row pattern from AccountView.tsx, the
+  collapsible list/tree rendering from LedgerView.tsx, and the
+  typed data-layer shape from src/data and src/domain. PayLedger's
+  finance domain and Express backend do not come across.
+
+## Packaging and reusability (Dec 19, 2026)
+- Reusable the way the Dashboard Template is: a source library that
+  other projects drop in, distributed from GitHub as downloadable
+  source (pull it once, it is yours) — not a hosted runtime.
+- Library-first: the library must bundle on its own. The deliverable
+  is the library alone.
+- A demo MVC host project is included in the repo/workspace so the
+  library can be tried inside an MVC host, but the demo host is not
+  part of the library bundle.
+- No new MVC-specific code is written for this template — the MVC
+  host pattern already exists from the Dashboard Template and is
+  reused as-is.
 
 ## Stack (locked Dec 19, 2026)
 - React + TypeScript + Vite (same base as the Dashboard Template).
@@ -111,8 +143,28 @@ React Dashboard Template, but for the tabbed views/cards/tables shape
   their state (draft / reviewed / complete) — and you can come back
   to the periods panel.
 
+## User-friendliness (Dec 19, 2026)
+Added at Ojas's direction. None of these add settings or menus —
+they fit the minimal-chrome rule. Items 1–4 are built in step 4
+(the POC panels); item 5 lands with the scheduled-tasks panel.
+1. Status at a glance: each business shows its workflow progress
+   without opening the workflow — e.g. "4 of 7 steps reviewed" —
+   with a progress indicator and text labels for step status
+   (draft / reviewed / complete), never color alone.
+2. Loading, empty, and error states on every list: a loading
+   indicator while data loads, a clear "no results" state, and
+   an error state with a retry — never a blank panel.
+3. Role-aware actions: the UI follows the signed-in role. A
+   read-only (regular) user does not see edit or approve actions
+   that would fail — they are hidden or disabled up front. The
+   admin's Approve appears only where it is actionable.
+4. Save feedback and unsaved-edit protection: a save confirms
+   visibly ("Saved"), and closing a panel with unsaved edits
+   asks before discarding them.
+5. Friendly dates in the scheduled-tasks panel: relative,
+   human-readable dates and times ("Tomorrow, 3:00 PM"), not
+   raw timestamps.
+
 ## Open
-- Fresh standalone template vs extraction of the portal pattern from
-  PayLedger.
 - What the POC has to prove.
 - Views/tabs the template ships with.

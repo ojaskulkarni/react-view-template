@@ -1,0 +1,122 @@
+/* React View Template — responsive stylesheet.
+   Generalized from PayLedger's src/index.css (2026-11-26), which layered
+   these rules on top of Bootstrap 5. The rules below are self-contained:
+   no framework is required, though the class hooks (.table, .num, …)
+   stay compatible with Bootstrap's table classes if a host uses them.
+
+   System in one paragraph: content lives in cards (.panel-section) that
+   scroll horizontally on small screens so the PAGE never does; summary
+   numbers live in a .stat-grid; interactive values are real buttons
+   (.value-btn) sized for touch (40px, 44px on phones); two breakpoints
+   — 900px (tablets) and 640px (phones) — tighten type, stack the stat
+   grid, and stretch nav buttons. */
+
+:root {
+  --ink: #1c2333; --muted: #5b6478; --line: #d8dce6;
+  --ok-bg: #e7f6ec; --warn-bg: #fff7e0; --highlight-bg: #ffe3c2;
+  --summary-bg: #dff3e4; --accent: #20509e;
+  --card-shadow: 0 6px 24px rgba(28, 35, 51, .08);
+  /* Theme contract for embedded panel components (an Ask/chat panel, a
+     widget library): components read these variables so they take the
+     host app's colors instead of hard-coding their own. */
+  --ui-accent: #20509e; --ui-accent-hover: #33506e;
+  --ui-text: #1c2333; --ui-muted: #5b6478; --ui-border: #d8dce6;
+  --ui-danger: #dc3545; --ui-highlight: #20509e;
+  --ui-surface: #ffffff; --ui-surface-alt: #f0f2f7; --ui-hover-bg: #eef2f7;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: var(--ink); font-size: 14px;
+  background: linear-gradient(180deg, #eef2f9 0%, #f7f9fc 240px, #f4f6fa 100%);
+  -webkit-text-size-adjust: 100%; }
+main { max-width: 1180px; margin: 0 auto; padding: 16px 14px 40px; }
+
+/* Header band */
+.app-header { background: linear-gradient(120deg, #e9eff5 0%, #f2f5f9 60%, #eef3ec 100%);
+  color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px 8px;
+  box-shadow: var(--card-shadow); margin-bottom: 18px; }
+.app-header h1 { margin: 0 0 4px; font-size: 26px; font-weight: 800; letter-spacing: .01em; color: #33506e; }
+.app-header .sub { color: var(--muted); }
+.sub { color: var(--muted); margin: 0 0 12px; }
+nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+nav button { border: 1px solid var(--line); background: #fff; color: var(--ink);
+  padding: 9px 16px; border-radius: 999px; cursor: pointer; font-size: 13.5px; min-height: 42px;
+  transition: background .15s ease, transform .1s ease; }
+nav button:hover { background: #eef2f7; }
+nav button:active { transform: scale(.97); }
+nav button.on { background: #46648c; color: #fff; border-color: #46648c; font-weight: 700; }
+nav .spacer { flex: 1; }
+@media print { nav, .app-header { display: none; } body { background: #fff; } }
+
+/* Summary stat cards (top of a view) */
+.stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+.stat-card { background: #fff; border: 1px solid var(--line); border-radius: 14px;
+  padding: 14px 16px; box-shadow: var(--card-shadow); }
+.stat-card .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.stat-card .v { font-size: 24px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.stat-card .s { font-size: 12px; color: var(--muted); }
+
+/* Section card — one titled block of content. The card scrolls
+   horizontally when its table is wider than the screen; the page
+   itself never scrolls sideways. State variants tint the left edge. */
+.panel-section { background: #fff; border: 1px solid var(--line); border-radius: 14px;
+  padding: 14px 16px; margin-bottom: 16px; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  box-shadow: var(--card-shadow); }
+.panel-section.is-ok { border-left: 6px solid #2e9e57; }
+.panel-section.is-warn { border-left: 6px solid #d9a400; }
+.panel-section h2 { margin: 8px 0 12px; font-size: 18px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+/* Highlight banner line at the top of a section (a date range, a
+   headline figure) — single line with ellipsis on wide screens. */
+.section-banner { background: var(--highlight-bg); font-weight: 700; padding: 8px 12px;
+  border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Tables */
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.col-date { white-space: nowrap; width: 90px; }
+.col-status { min-width: 240px; }
+tr.totals td { font-weight: 700; border-top: 2px solid var(--ink); background: #f0f2f7; }
+.badge { font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+.badge-ok { background: var(--ok-bg); color: #177245; }
+.badge-warn { background: var(--warn-bg); color: #8a6400; }
+
+/* Value-as-button — a cell value that IS the action (toggle, confirm).
+   Sized to tap on iPad/phone; color carries the state. */
+.value-btn { font: inherit; font-variant-numeric: tabular-nums; font-weight: 700;
+  padding: 7px 14px; border-radius: 8px; cursor: pointer; white-space: nowrap; min-height: 40px;
+  background: var(--accent); color: #fff; border: 1px solid var(--accent);
+  box-shadow: 0 2px 6px rgba(32, 80, 158, .25); transition: filter .12s ease, transform .08s ease; }
+.value-btn:hover { filter: brightness(1.15); }
+.value-btn:active { transform: scale(.96); }
+.value-btn.is-on { background: #177245; border-color: #177245; box-shadow: 0 2px 6px rgba(23, 114, 69, .25); }
+.value-btn:disabled { cursor: default; opacity: 1; }
+
+/* Summary strip under a table — key figures in prose, may hold an
+   inline input for the one adjustable value. */
+.summary-strip { background: var(--summary-bg); border-radius: 10px; padding: 10px 12px; margin-top: 12px; line-height: 1.7; }
+.summary-strip input { border: 1px solid #9db8a4; border-radius: 6px; padding: 5px 8px; font: inherit; background: #fff; }
+.note { color: var(--muted); margin-top: 8px; }
+footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 24px; }
+
+/* iPad portrait + tablets */
+@media (max-width: 900px) {
+  .stat-grid { grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat-card .v { font-size: 20px; }
+  .col-status { min-width: 180px; }
+}
+/* Phones */
+@media (max-width: 640px) {
+  body { font-size: 13.5px; }
+  main { padding: 10px 8px 28px; }
+  .app-header { padding: 14px 14px 4px; border-radius: 12px; }
+  .app-header h1 { font-size: 21px; }
+  nav button { flex: 1 1 auto; text-align: center; }
+  .stat-grid { grid-template-columns: 1fr; }
+  .panel-section { padding: 10px; border-radius: 12px; }
+  .panel-section table { min-width: 620px; } /* table scrolls inside the card, page never does */
+  .section-banner { white-space: normal; }
+  .value-btn { padding: 9px 16px; min-height: 44px; }
+  .summary-strip input { width: 96px; }
+}

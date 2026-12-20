@@ -1,0 +1,214 @@
+# Step 3 — shell wiring: binding notes (Dec 19, 2026)
+
+What was built, every dockview 8.11.1 API detail that had to be
+guessed, and what the Mac-side verification must check. Files are
+staged in `~/workspace/react-view-template/` at their project
+paths; nothing has been delivered to the Mac project yet.
+
+## Files
+
+| File | Role |
+|---|---|
+| `src/store/layoutSlice.ts` | Layout slice: envelope + userModified + arrangement requests; PANEL_REGISTRY and STARTUP_CONFIG; the startup-config vs saved-state rule |
+| `src/store/store.ts` | RTK store, redux-persist (key `rvt-layout`, version 1, layout whitelisted), typed hooks, persistor |
+| `src/panels/binding.tsx` | DockviewReact host implementing PanelEngineFacade; header chrome; floating-maximize sessions; Escape rule; ResizeObserver |
+| `src/panels/ViewPanel.tsx` | The single `viewPanel` content component; dispatch on panelId/kind; step-3 placeholder bodies with live data counts |
+| `src/panels/Launcher.tsx` | Left launcher: panel list, open-panels list, the one layout overlay menu (Dock / Reset layout) |
+| `src/domain/types.ts` | POC domain types mirroring the `rvt` schema |
+| `src/data/app-data.ts` | AppData, emptyData, the seed (mirrors the `rvt` seed rows), shape validation |
+| `src/data/source.ts` | DataSource + LocalSeedSource + ApiSource (the MVC-portal swap point), watchData |
+| `src/data/queryClient.ts` | TanStack Query client + the one app-data query key |
+| `src/data/hooks.ts` | useAppData / useBusinesses / useContacts / useUsers / useWorkflowSteps / usePeriods |
+| `src/App.tsx`, `src/main.tsx` | Composition; providers (Redux, PersistGate, Query); style imports |
+| `src/styles/shell.css` | The app frame (header band, launcher, surface); panel content stays in responsive.css |
+
+## How the obligations were discharged
+
+All nine React-binding obligations from ADAPTATION-NOTES.md are
+implemented in binding.tsx, each marked inline: `defaultRenderer
+"always"`; one content component (`viewPanel`); add-or-focus via
+`viewPanelAction`; one close path (`closePanel` → `panel.api.close()`,
+bulk closes iterate it over `panelIdsForCloseAll/Others`); active
+panel from `onDidActivePanelChange`; serialize/restore wrapping
+`toJSON`/`fromJSON` in `serializeDockviewLayout`/`parseDockviewLayout`;
+header chrome rendering PANEL_HEADER_ACTIONS' framework pair in
+`rightHeaderActionsComponent`; measured desktop-area geometry (the
+surface element's bounding box, re-measured per use) with a
+ResizeObserver driving `remaximizedRequest` during a floating-
+maximize session; `escapeClosesPanel` with `askOpen` as a host prop.
+
+Decisions worth knowing:
+
+- **Panel chrome is maximize + close only** — the spec's settled
+  rule. The engine's library header actions (back, dockLeft,
+  dockRight, undock, editQuery, refresh, export) are declared in
+  PANEL_HEADER_ACTIONS but get buttons only when their behaviors
+  land (step 4). Framework maximize/close render for every group.
+- **Floating maximize is the engine's geometry pair, not the
+  framework's** — dockview's docs state floating groups cannot be
+  maximized (the group maximize is a no-op there). The binding
+  follows the dashboard v7 binding's proven shape in miniature:
+  session capture from the LIVE overlay element
+  (`.dv-resize-container` bounding box), fill via
+  `maximizedRequestGeometry(area, area)`, a bounded
+  `nextMaximizeCorrection` loop, resize re-application via
+  `remaximizedRequest` with the dashboard's 1px anti-chase guard,
+  exact restore via `sessionRestoreGeometry`, all applied through
+  `api.addFloatingGroup`. Grid groups use the framework's own
+  `group.api.maximize()/exitMaximized()/isMaximized()`.
+- **The store is the persistence truth; the binding is its only
+  writer.** Every engine change re-serializes and dispatches
+  `layoutChanged`; a JSON-string guard stops dispatch loops.
+  Reset/Dock travel as one-shot `arrangementRequest`s the binding
+  watches by id (a stale persisted request is consumed silently).
+- **Startup build uses the engine's docked two-column rule**
+  (`dockedPanelPosition`): Periods alone, Workflow right of it,
+  Contacts below Workflow. Search is registered, not opened.
+- **Periods have no `rvt` table** — the type is the contract; the
+  local source derives two periods per business (current pending,
+  next upcoming) until a portal periods endpoint exists.
+
+## Verification done in staging
+
+- `tsc --noEmit --strict` (TypeScript 5.7.3, pre-existing local
+  install — nothing was installed) over ALL staged `src/` files:
+  **clean**. Because the Mac project's node_modules is not visible
+  from the VM, imports of `react`, `dockview`, `@reduxjs/toolkit`,
+  `react-redux`, `redux-persist`, `@tanstack/react-query` were
+  resolved against hand-written stub declarations in
+  `/tmp/rvt-check/stubs/` modeled on the documented APIs. This
+  verifies the staged files against EACH OTHER and against the
+  assumed API shapes — it does NOT verify the assumed shapes
+  against the real packages. That is the Mac build's job (below).
+- The engine core and its 72 tests were verified in step 1
+  (ADAPTATION-NOTES.md); unchanged by this step.
+
+## v8 API guesses — what the Mac build must settle
+
+Ordered by blast radius. `npm run build` in the Mac project
+settles 1–7 and 12–13 immediately (they are import/type level).
+
+1. **Package surface (highest risk).** binding.tsx and
+   ViewPanel.tsx import `DockviewReact`, `DockviewReadyEvent`,
+   `IDockviewPanelProps`, `IDockviewHeaderActionsProps`,
+   `SerializedDockview`, `DockviewApi` from **`dockview`**, per
+   the engine's pinned `DOCKVIEW_PACKAGE = "dockview"`. Evidence
+   is mixed: dockview.dev examples and DeepWiki import the React
+   bindings from `dockview`, but the current GitHub README lists
+   a separate **`dockview-react`** package for the React bindings.
+   If the build fails on these imports, the fix is mechanical:
+   move the React component/type imports to `dockview-react`
+   (adding that dependency) and the CSS import (item 2) with
+   them; no logic changes.
+2. **CSS path:** `dockview/dist/styles/dockview.css` in main.tsx
+   (the v7 `dockview-react` equivalent was
+   `dockview-react/dist/styles/dockview.css`). Follows item 1.
+3. **`defaultRenderer` prop** on DockviewReact, value `"always"`
+   — v7 name/value, carried by the engine contract. If renamed in
+   v8, the build errors on the prop; the obligation (always-
+   mounted panels) must be re-expressed, not dropped.
+4. **`rightHeaderActionsComponent` prop name** and the
+   `IDockviewHeaderActionsProps` shape (`containerApi`, `group`,
+   `activePanel`). The header component actually reads
+   `props.group.activePanel` and `props.group.api`, so only the
+   prop name and `containerApi` are load-bearing.
+5. **Group api maximize trio** (`maximize` / `exitMaximized` /
+   `isMaximized`) — documented on dockview.dev's Group API page
+   (crawled Dec 19, 2026); high confidence, still type-level.
+6. **Panel api:** `location.type` union including `"floating"`,
+   `setActive()`, `close()`; `api.onDidActivePanelChange` event
+   payload carrying `.panel`; `api.onDidLayoutChange`;
+   `api.width` / `api.height`; `api.clear()`. All v7-proven in
+   the dashboard binding; re-verify against v8 types.
+7. **addPanel position shape:** `{ direction: "right" | "below",
+   referencePanel: <panel id string> }` — v7-proven; the docked
+   startup build depends on it.
+8. **`addFloatingGroup` repositions an already-floating group**
+   (runtime behavior, not type level). Proven in the dashboard's
+   v7 binding (cascade, maximize, restore all ride on it). The
+   smoke test below settles it for v8: if a floating panel does
+   not move on maximize, this is the suspect.
+9. **Serialized floating-group shape** (`toJSON().floatingGroups[]`
+   with `data.views` and `position` left/top or right/bottom
+   anchors) — used ONLY as the fallback geometry read when the
+   live overlay element can't be measured. A shape change degrades
+   the fallback, not the main path.
+10. **`.dv-resize-container` overlay class + `group.element`** —
+    the live-geometry measurement, taken from the v7 binding. If
+    v8 renamed the class, floating maximize captures fall back to
+    the serialized geometry (item 9) and the correction loop
+    no-ops; watch for maximize landing a title-bar height off.
+11. **`onDidMaximizedGroupChange`** — accessed defensively through
+    a structural cast, so a rename cannot break the build; worst
+    case the header maximize glyph refreshes on click instead of
+    on the event.
+12. **redux-persist v6 paths:** `redux-persist/lib/storage`
+    (default export) and `redux-persist/integration/react`
+    (PersistGate) — standard v6, type-level.
+13. **React 19 types for `MutableRefObject`** — binding.tsx types
+    the host's engine handle as `MutableRefObject<PanelEngineFacade
+    | null>`; if @types/react 19 deprecates the name, swap to
+    `RefObject` (React 19's RefObject has a mutable `current`).
+
+## Mac-side verification checklist
+
+Build first, then the dev-server smoke points:
+
+- [ ] `npm run build` — settles guesses 1–7, 12–13.
+- [ ] App loads with NO console errors; header band, launcher,
+      and three docked startup panels render (Periods left,
+      Workflow right, Contacts stacked under Workflow).
+- [ ] Launcher: Search opens; clicking Periods again FOCUSES it
+      (no duplicate tab). Open-panels list appears once a record/
+      form panel exists (step 4) — registry panels alone don't
+      populate it (engine rule: record/form kinds only).
+- [ ] Header chrome: maximize + close on every group; the tab's
+      own close cross and the header ✕ both close through the
+      same path.
+- [ ] Grid maximize fills the surface; restore returns the group.
+- [ ] Drag a panel out to a floating group → maximize fills the
+      surface exactly (top edge flush, close reachable) → restore
+      returns the EXACT pre-maximize geometry. (Guesses 8–10.)
+- [ ] Resize the window while a floating panel is maximized: the
+      fill tracks the new size; restore is still exact.
+- [ ] Escape closes the active panel; with the launcher's Layout
+      menu open, Escape closes the menu's claim first (the menu
+      itself stays the host's to dismiss — check the panel does
+      NOT close behind it).
+- [ ] Layout → Dock: floating groups re-dock, panels kept.
+      Layout → Reset layout: back to the three startup panels.
+- [ ] Rearrange panels, reload the page: the SAVED layout wins
+      (not the startup config). Reset, reload: startup config.
+- [ ] Panel state survives tab switches (the always-mounted
+      renderer): scroll a panel body, switch tabs, return — the
+      scroll position is kept.
+- [ ] Placeholders show live seed counts (Periods 2 pending /
+      2 upcoming; Workflow 14 steps; Contacts 3).
+
+## Deliberately left for step 4
+
+- Real panel bodies: Periods list with click-through to a
+  business's workflow, the seven-step Workflow panel (status
+  actions; step 1's calendar scheduling gate), Contacts list with
+  in-panel filter + edit screen, the field-based Search panel.
+  ViewPanel's dispatch tables are where the cases land.
+- The engine's library header actions (back, dockLeft, dockRight,
+  undock, editQuery, refresh, export) — buttons arrive with their
+  behaviors.
+- A typed open-helper for record/form panels: the facade accepts
+  `{id, title}` and binding.descriptorFor synthesizes a minimal
+  descriptor for unknown ids; step 4 should register full
+  descriptors when lists/search open record panels.
+- The ApiSource endpoint contract (`GET {VITE_RVT_API}/api/rvt/data`
+  returning the AppData object) is a placeholder shape for the
+  .NET MVC portal to confirm or replace.
+- Binding/store tests (needs the Mac project's DOM test setup;
+  the engine's pure tests already exist in tests/engine.test.ts).
+- A watermark component for the empty surface (all panels
+  closed) — currently the framework default.
+- Popout groups: no special handling; close/maximize act only on
+  grid and floating locations.
+- StrictMode double-mount in dev: onReady runs per mount and the
+  runtime is re-installed; harmless, but if the dev console shows
+  doubled layout-change dispatches, this is why (production is
+  unaffected).
