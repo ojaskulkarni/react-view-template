@@ -17,7 +17,8 @@ one are the normative detail.
   ships as readable TypeScript/React source, downloaded from GitHub.
   It is a panels-and-lists UI template: a launcher sidebar plus a
   Dockview panel surface of list panels (Periods, Workflow,
-  Contacts, Businesses, Users, Search). It has **no .NET component**
+  Contacts, Businesses, Users, Document Library, Communication,
+  Contact Directory, Compliance Report, Search). It has **no .NET component**
   and adds **no server code** to your project: the host side is
   static-file serving of the built bundle, JSON endpoints, and
   claims issuing — all in the MVC app you already have (§2–§4).
@@ -64,8 +65,9 @@ one are the normative detail.
   reuses that template's MVC host pattern as-is.
 - A **proof-of-concept domain** wired end to end so the shape can be
   evaluated: a seven-step review workflow for small businesses,
-  with Businesses, Contacts, Users, Periods, and Search panels, an
-  editable-grid model, and a three-role claims model.
+  with Businesses, Contacts, Users, Periods, Document Library,
+  Communication, Contact Directory, Compliance Report, and Search
+  panels, an editable-grid model, and a three-role claims model.
 - Built on: React 19, TypeScript, Vite 8, Dockview 8.11.1 (via
   `dockview-react`), Redux Toolkit + redux-persist (layout state),
   TanStack Query (data), Bootstrap 5 (base styles). Exact versions
@@ -233,6 +235,11 @@ export interface DataSource {
   saveUser(user: User): Promise<AppData>;
   savePeriod(period: Period): Promise<AppData>;
   saveWorkflowStep(step: WorkflowStep): Promise<AppData>;
+  addAttachment(input: AddAttachmentInput, file: File): Promise<AppData>;
+  removeAttachment(id: number): Promise<AppData>;
+  attachmentContent(id: number): Promise<Blob | null>;
+  sendMessage(input: SendMessageInput): Promise<AppData>;
+  saveMessage(message: Message): Promise<AppData>;
 }
 ```
 
@@ -263,9 +270,9 @@ Rules the endpoint must honor:
 - **Shape validation is strict.** The client validates the payload
   (`isAppData`): `businesses`, `contacts`, `users`,
   `businessContacts`, `workflowSteps`, and `workflowHistory` must
-  all be present arrays, or the payload is rejected. `periods` is
-  the one optional member; omit it and the client defaults it to
-  `[]`.
+  all be present arrays, or the payload is rejected. `periods`,
+  `attachments`, and `messages` are the optional members; omit any
+  of them and the client defaults it to `[]`.
 - **Failure means empty, never seed.** A non-200 response, a
   network failure, or a wrong-shaped payload resolves to the empty
   data object and the panels show their empty/error states. An
@@ -291,13 +298,20 @@ save happened.
 | Save user | `PUT {base}/api/rvt/users/{id}` | the full `User` row |
 | Save period | `PUT {base}/api/rvt/periods/{id}` | the full `Period` row |
 | Save workflow step | `PUT {base}/api/rvt/workflow-steps/{id}` | the full `WorkflowStep` row |
+| Save message | `PUT {base}/api/rvt/messages/{id}` | the full `Message` row (the read/unread toggle rides on this) |
+| Send message | `POST {base}/api/rvt/messages` | the compose fields (`SendMessageInput`, §4.3) — see §4.5 |
+| Add attachment | `POST {base}/api/rvt/attachments` | `multipart/form-data`: the `file` part plus `businessId`, `stepNumber`, `uploadedBy` fields — see §4.4 |
+| Remove attachment | `DELETE {base}/api/rvt/attachments/{id}` | — |
+| Download attachment | `GET {base}/api/rvt/attachments/{id}/content` | — (response is the file bytes, not JSON) |
 
 Conventions:
 
 - **Save vs add is decided by the id**: a row with a positive `id`
   is a `PUT` to the item route; an add is a `POST` to the
   collection route. (There are no add operations for users,
-  periods, or workflow steps in the contract, and no deletes.)
+  periods, or workflow steps in the contract. The attachment
+  remove is the contract's one DELETE; it removes the metadata
+  row and the stored bytes together.)
 - **Add business is a compound create.** On the server it must do
   what the reference implementation does: create the business row,
   its **seven workflow steps** (names in §4.3, all `draft`, step 1
@@ -330,6 +344,8 @@ interface AppData {
   workflowSteps: WorkflowStep[];
   workflowHistory: WorkflowHistoryEntry[];
   periods?: Period[];            // optional; defaults to []
+  attachments?: Attachment[];    // optional; defaults to [] — metadata only
+  messages?: Message[];          // optional; defaults to []
 }
 
 interface Business { id: number; name: string }
@@ -374,6 +390,46 @@ interface WorkflowHistoryEntry {
   capturedAt: string;            // ISO timestamp of the snapshot
   note?: string;
 }
+
+interface Attachment {
+  id: number;
+  businessId: number;
+  stepNumber: number;            // the workflow step the file is attached to
+  fileName: string;
+  contentType: string;           // MIME type reported at upload time
+  sizeBytes: number;
+  uploadedBy: string;            // display name from the uploader's claims
+  uploadedAt: string;            // ISO timestamp
+}
+
+interface AddAttachmentInput {   // the multipart fields of the §4.2 add
+  businessId: number;
+  stepNumber: number;
+  uploadedBy: string;
+}
+
+type MessageDirection = "received" | "sent";
+interface Message {
+  id: number;
+  businessId: number;
+  contactId?: number;            // the contact the message is with, when known
+  direction: MessageDirection;
+  from: string;
+  to: string;
+  subject: string;
+  body: string;
+  read: boolean;                 // received mail only; sent mail is stored read
+  at: string;                    // ISO timestamp (arrived / sent)
+}
+
+interface SendMessageInput {     // the §4.2 send body
+  businessId: number;
+  contactId?: number;
+  from: string;
+  to: string;
+  subject: string;
+  body: string;
+}
 ```
 
 The seven workflow steps, in order (`WORKFLOW_STEP_NAMES` in
@@ -383,6 +439,89 @@ The seven workflow steps, in order (`WORKFLOW_STEP_NAMES` in
 7 "Approved". Each business carries its own seven steps; a
 business's workflow is edited per business, never as a shared
 workflow.
+
+### 4.4 Attachments on the host — the shared folder
+
+Attachment **metadata** is ordinary data: rows in the
+`attachments` collection, served inside `AppData` by the §4.1
+endpoint and written by the §4.2 endpoints. The **bytes** are
+not data-endpoint material at all. On the host they live in a
+**shared server folder** — a configured folder on the server
+(or a network share every app instance can reach), **outside
+`wwwroot`** — and the library stays storage-agnostic about
+them: the client's only byte channel is the §4.2 content route.
+
+Host wiring:
+
+- **Configure the folder in the host's own configuration**
+  (appsettings / environment), never in library code. Store
+  each file under a server-generated name keyed by the
+  attachment row's id (the original `fileName` lives on the
+  metadata row, for display and for the download's
+  `Content-Disposition`).
+- **Upload** (`POST /api/rvt/attachments`): the controller
+  validates the caller's claims (admin role — the client hides
+  the controls from other roles, but the server enforces),
+  writes the file into the shared folder, inserts the metadata
+  row, and the follow-up GET shows it in both the workflow
+  step-3 list and the Document Library panel (the same
+  collection — the two views cannot disagree).
+- **Download** (`GET /api/rvt/attachments/{id}/content`): the
+  controller checks the caller's claims (any role with console
+  access), then streams the file from the shared folder with
+  the row's `contentType` and `fileName`.
+- **Remove** (`DELETE /api/rvt/attachments/{id}`): admin only;
+  delete the row and the file together.
+- **Security — the folder is never served directly.** Do NOT
+  place the shared folder under `wwwroot`, do NOT add a static
+  file mapping or a virtual directory onto it, and do NOT hand
+  out direct file URLs. The content route is the only way bytes
+  leave the server, precisely so every download passes the
+  claims/role check. A folder reachable by URL would bypass the
+  role model entirely.
+- **Size limit**: the client refuses files over 10 MB before
+  sending (`MAX_ATTACHMENT_BYTES` in `src/data/source.ts`);
+  enforce the same (or a stricter) limit server-side — a
+  client-side refusal is a courtesy, not a control.
+
+The standalone demo backs bytes with the in-memory
+`AttachmentStorage` adapter (`src/data/storage.ts`): session
+only, nothing persisted, nothing in localStorage. That adapter
+is the seam a non-API host embedding the library with its own
+`DataSource` replaces; the API host above does not need it.
+
+### 4.5 Mail on the host
+
+The Communication panel is a mail-shaped view over the
+`messages` collection. The boundary is explicit: **the library
+never sends mail and never holds mail credentials.** It has no
+SMTP client, no mailbox access, and no configuration for
+either. All real mail is the host's:
+
+- **Sending**: the §4.2 `POST /api/rvt/messages` endpoint is a
+  host controller action. It validates the caller's claims
+  (admin role), sends the message through the **host's own mail
+  configuration** (the portal's SMTP settings and credentials,
+  which live in the host's configuration only), stores the sent
+  row, and the follow-up GET returns it in the Sent folder.
+  If the host has no mail configuration, the endpoint should
+  fail the POST — the client shows its error state — rather
+  than storing a message that was never sent.
+- **Receiving**: inbound mail is the host's responsibility to
+  ingest — however the portal receives mail (a mailbox it
+  polls, a webhook, a manual import) — into rows in the
+  `messages` collection with `direction: "received"`, tied to a
+  business (and a contact, when the host can match one). The
+  panel then shows them in the Inbox through the ordinary §4.1
+  load. The library defines no inbound transport.
+- **Read/unread** is data, not mail state: it rides the §4.2
+  `PUT /api/rvt/messages/{id}` like any other row save. It does
+  not map to flags on a real mailbox unless the host chooses to
+  sync it.
+
+In the standalone demo, `LocalSeedSource.sendMessage` simply
+stores the composed message as sent — no mail leaves the app —
+and the seeded received messages are sample data.
 
 ## 5. Claims and auth
 
@@ -468,11 +607,12 @@ export const STARTUP_CONFIG = {
 };
 ```
 
-- `panels` — descriptors drawn from `PANEL_REGISTRY` (the six
+- `panels` — descriptors drawn from `PANEL_REGISTRY` (the ten
   registered panels: Periods, Workflow, Contacts, Businesses,
-  Users, Search). The shipped default opens Periods, Workflow, and
-  Contacts; Search is registered but not opened — it opens on
-  demand from the launcher.
+  Users, Document Library, Communication, Contact Directory,
+  Compliance Report, Search). The shipped default opens Periods,
+  Workflow, and Contacts; the rest are registered but not opened
+  — they open on demand from the launcher.
 - `activePanelId` — the panel that comes forward at first launch.
 - `layoutMode` — `"docked"`: panels sit in docked groups side by
   side, and a panel opened later docks as its own group;
@@ -577,6 +717,19 @@ done:
       anywhere; period → workflow and name → record links still
       navigate. As a contact token: the no-access state replaces
       the panels. Signed out: the read-only default viewer.
+- [ ] Attachments: as admin, upload a file at workflow step 3 —
+      it appears in the step's list and in the Document Library
+      panel; download returns the same bytes; remove clears both
+      views. As regular: the file lists and downloads, with no
+      upload or remove control. Confirm the shared folder is NOT
+      reachable by any URL (§4.4).
+- [ ] Mail: as admin, compose and send — the message lands in
+      Sent, and (with host mail configured) actually arrives;
+      opening a received message marks it read, and Mark unread
+      reverses it. As regular: messages read, with no compose or
+      send control. The Compliance Report matches the workflow
+      panels' step counts for every business, and the Contact
+      Directory finds each contact by name and by business.
 - [ ] The library folder in the app is byte-identical to the
       downloaded version (only §2.1 touch points differ in the
       host's own records) — no library file was edited in place.

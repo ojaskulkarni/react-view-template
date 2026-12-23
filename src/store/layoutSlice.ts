@@ -31,6 +31,10 @@ export const PANEL_REGISTRY: ViewPanelDescriptor[] = [
   { id: "view-contacts", kind: "panel", title: "Contacts", panelId: "contacts" },
   { id: "view-businesses", kind: "panel", title: "Businesses", panelId: "businesses" },
   { id: "view-users", kind: "panel", title: "Users", panelId: "users" },
+  { id: "view-documents", kind: "panel", title: "Document Library", panelId: "documents" },
+  { id: "view-communication", kind: "panel", title: "Communication", panelId: "communication" },
+  { id: "view-directory", kind: "panel", title: "Contact Directory", panelId: "directory" },
+  { id: "view-compliance", kind: "panel", title: "Compliance Report", panelId: "compliance" },
   { id: "view-search", kind: "panel", title: "Search", panelId: "search" },
 ];
 

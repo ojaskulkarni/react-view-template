@@ -15,7 +15,7 @@
 import { viewPanelIdForRecord, type ViewPanelDescriptor } from "./engine";
 import { facadeRef } from "./facade";
 import { registryPanel } from "../store/layoutSlice";
-import { workflowBusinessSelected } from "../store/uiSlice";
+import { communicationBusinessSelected, workflowBusinessSelected } from "../store/uiSlice";
 import type { AppDispatch } from "../store/store";
 
 function open(descriptor: ViewPanelDescriptor): void {
@@ -60,6 +60,14 @@ export function openContactRecord(contact: { id: number; name: string }): void {
 export function openWorkflowForBusiness(dispatch: AppDispatch, businessId: number): void {
   dispatch(workflowBusinessSelected(businessId));
   openRegisteredPanel("workflow");
+}
+
+/** Show one business's communication history: set the
+ * Communication panel's business filter, then open (or focus)
+ * the panel. Same Redux-first rule as the workflow opener. */
+export function openCommunicationForBusiness(dispatch: AppDispatch, businessId: number): void {
+  dispatch(communicationBusinessSelected(businessId));
+  openRegisteredPanel("communication");
 }
 
 /** Bring an already-open panel forward (the "way back"). */

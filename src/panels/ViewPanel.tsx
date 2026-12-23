@@ -23,7 +23,11 @@ import { selectPanels } from "../store/layoutSlice";
 import { useAppSelector } from "../store/store";
 import {
   BusinessesBody,
+  CommunicationBody,
+  ComplianceReportBody,
+  ContactDirectoryBody,
   ContactsBody,
+  DocumentLibraryBody,
   PeriodsBody,
   RecordBody,
   SearchBody,
@@ -71,6 +75,10 @@ const BODY_BY_PANEL: Record<string, BodyRenderer> = {
   contacts: (p) => <ContactsBody {...p} />,
   businesses: (p) => <BusinessesBody {...p} />,
   users: (p) => <UsersBody {...p} />,
+  documents: () => <DocumentLibraryBody />,
+  communication: (p) => <CommunicationBody {...p} />,
+  directory: () => <ContactDirectoryBody />,
+  compliance: () => <ComplianceReportBody />,
   search: () => <SearchBody />,
 };
 

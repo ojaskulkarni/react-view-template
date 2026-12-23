@@ -26,10 +26,12 @@
 // writes through its mutation hooks into the DataSource — panels
 // never touch the source directly.
 
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import type {
+  Attachment,
   Business,
   Contact,
+  Message,
   Period,
   PeriodStatus,
   User,
@@ -39,23 +41,40 @@ import type {
 } from "../domain/types";
 import type { ViewPanelDescriptor } from "./engine";
 import {
+  useAddAttachment,
   useAddBusiness,
   useAddContact,
   useAppData,
+  useAttachments,
   useBusinesses,
   useContacts,
+  useDownloadAttachment,
+  useMessages,
   usePeriods,
+  useRemoveAttachment,
   useSaveBusiness,
   useSaveContact,
+  useSaveMessage,
   useSavePeriod,
   useSaveUser,
   useSaveWorkflowStep,
+  useSendMessage,
   useUsers,
   useWorkflowSteps,
 } from "../data/hooks";
+import {
+  businessCompliance,
+  complianceSummary,
+  directoryEntries,
+  emptyData,
+  searchDirectory,
+  WORKFLOW_STEP_NAMES,
+} from "../data/app-data";
 import { canEdit } from "../auth/claims";
 import { selectClaims } from "../store/authSlice";
 import {
+  communicationBusinessSelected,
+  selectCommunicationBusinessId,
   selectRecentSearches,
   selectWorkflowBusinessId,
   searchRemembered,
@@ -64,7 +83,13 @@ import {
 } from "../store/uiSlice";
 import { useAppDispatch, useAppSelector } from "../store/store";
 import { setPanelDirty } from "./facade";
-import { focusPanel, openBusinessRecord, openContactRecord, openWorkflowForBusiness } from "./openers";
+import {
+  focusPanel,
+  openBusinessRecord,
+  openCommunicationForBusiness,
+  openContactRecord,
+  openWorkflowForBusiness,
+} from "./openers";
 
 export interface BodyProps {
   descriptor: ViewPanelDescriptor;
@@ -426,6 +451,175 @@ export function PeriodsBody(props: BodyProps): ReactElement {
   );
 }
 
+// -------------------------------------------------- step attachments
+
+/** The workflow step that carries file uploads (SPEC: step 3,
+ * "Upload the documents"). The attachments collection itself is
+ * step-agnostic — the Document Library panel lists every step's
+ * files — but this step's row is where uploads happen. */
+export const UPLOAD_STEP_NUMBER = 3;
+
+function formatBytes(size: number): string {
+  if (!Number.isFinite(size) || size < 0) return "—";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** The files attached to one step of one business, rendered
+ * under the step's row in the workflow table. Reads and writes
+ * go through the hooks like every other body: metadata from the
+ * one AppData object, bytes through the source's byte channel —
+ * so this list and the Document Library panel (the same
+ * collection, unfiltered) can never disagree. Admin gets the
+ * upload controls (file picker + drag-and-drop) and Remove; a
+ * read-only role sees the same list with Download only
+ * (user-friendliness item 3: hidden, not disabled). */
+function StepAttachments(props: {
+  businessId: number;
+  stepNumber: number;
+  editable: boolean;
+  onSaved: () => void;
+}): ReactElement {
+  const claims = useAppSelector(selectClaims);
+  const attachmentsQ = useAttachments(props.businessId, props.stepNumber);
+  const addAttachment = useAddAttachment();
+  const removeAttachment = useRemoveAttachment();
+  const downloadAttachment = useDownloadAttachment();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const rows = [...(attachmentsQ.data ?? [])].sort((a, b) => a.uploadedAt.localeCompare(b.uploadedAt));
+
+  const uploadFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // Sequential on purpose: each mutation resolves to the
+      // full AppData and replaces the one cache entry; parallel
+      // uploads would race their own snapshots.
+      for (const file of list) {
+        await addAttachment.mutateAsync({
+          input: {
+            businessId: props.businessId,
+            stepNumber: props.stepNumber,
+            uploadedBy: claims?.name ?? "Unknown user",
+          },
+          file,
+        });
+      }
+      props.onSaved();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (a: Attachment) => {
+    setError(null);
+    try {
+      await removeAttachment.mutateAsync(a.id);
+      props.onSaved();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const download = async (a: Attachment) => {
+    setError(null);
+    const ok = await downloadAttachment(a);
+    if (!ok) setError(`"${a.fileName}" could not be downloaded — its contents are not available.`);
+  };
+
+  return (
+    <div
+      className={dragOver ? "step-attachments drag-over" : "step-attachments"}
+      onDragOver={(e) => {
+        if (!props.editable) return;
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        if (!props.editable) return;
+        e.preventDefault();
+        setDragOver(false);
+        void uploadFiles(e.dataTransfer.files);
+      }}
+    >
+      <div className="attachments-head">
+        <strong>Documents</strong>
+        {props.editable && (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="d-none"
+              onChange={(e) => {
+                if (e.target.files) void uploadFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {busy ? "Uploading…" : "Upload files"}
+            </button>
+            <span className="sub">or drop files here</span>
+          </>
+        )}
+      </div>
+      {error && <p className="save-error">{error}</p>}
+      {rows.length === 0 ? (
+        <p className="sub">No documents uploaded yet.</p>
+      ) : (
+        <table className="table table-sm align-middle attachments-table">
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Size</th>
+              <th>Type</th>
+              <th>Uploaded by</th>
+              <th>Uploaded at</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((a) => (
+              <tr key={a.id}>
+                <td>{a.fileName}</td>
+                <td>{formatBytes(a.sizeBytes)}</td>
+                <td>{a.contentType}</td>
+                <td>{a.uploadedBy}</td>
+                <td>{friendlyDateTime(a.uploadedAt)}</td>
+                <td className="row-actions">
+                  <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => void download(a)}>
+                    Download
+                  </button>
+                  {props.editable && (
+                    <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => void remove(a)}>
+                      Remove
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 // ----------------------------------------------------------- workflow
 
 export function WorkflowBody(props: BodyProps): ReactElement {
@@ -565,8 +759,9 @@ export function WorkflowBody(props: BodyProps): ReactElement {
             </tr>
           </thead>
           <tbody>
-            {visibleSteps.map((s) =>
-              editingId === s.id ? (
+            {visibleSteps.map((s) => (
+              <Fragment key={s.id}>
+                {editingId === s.id ? (
                 <tr key={s.id}>
                   <td className="num">{s.stepNumber}</td>
                   <td>{s.name}</td>
@@ -630,11 +825,648 @@ export function WorkflowBody(props: BodyProps): ReactElement {
                     </td>
                   )}
                 </tr>
-              ),
-            )}
+                )}
+                {s.stepNumber === UPLOAD_STEP_NUMBER && businessId != null && (
+                  <tr className="attachment-row">
+                    <td colSpan={editable ? 5 : 4}>
+                      <StepAttachments
+                        businessId={businessId}
+                        stepNumber={s.stepNumber}
+                        editable={editable}
+                        onSaved={flash}
+                      />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
           </tbody>
         </table>
       </ListState>
+    </section>
+  );
+}
+
+// ---------------------------------------------------- document library
+
+/** Every uploaded file across every business — the SAME
+ * attachments collection the workflow step-3 list reads, here
+ * unfiltered by business, so the two views can never disagree:
+ * a file uploaded or removed in either place is the same row
+ * in both. In the MVC host the bytes live in the host's shared
+ * folder behind its controller (INTEGRATION.md §4.4); this
+ * panel only ever sees metadata plus the download channel.
+ * Admin can also remove a file from here; a read-only role
+ * views and downloads only. */
+export function DocumentLibraryBody(): ReactElement {
+  const editable = useCanEdit();
+  const attachmentsQ = useAttachments();
+  const dataQ = useAppData();
+  const removeAttachment = useRemoveAttachment();
+  const downloadAttachment = useDownloadAttachment();
+  const { savedAt, flash } = useSavedFlash();
+  const [filter, setFilter] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const businesses = dataQ.data?.businesses ?? [];
+  const businessOf = (id: number) => businesses.find((b) => b.id === id);
+  const stepNameOf = (a: Attachment): string =>
+    (dataQ.data?.workflowSteps ?? []).find((s) => s.businessId === a.businessId && s.stepNumber === a.stepNumber)
+      ?.name ??
+    WORKFLOW_STEP_NAMES[a.stepNumber - 1] ??
+    `Step ${a.stepNumber}`;
+  const needle = filter.trim().toLowerCase();
+  const rows = [...(attachmentsQ.data ?? [])]
+    .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
+    .filter(
+      (a) =>
+        !needle ||
+        a.fileName.toLowerCase().includes(needle) ||
+        a.contentType.toLowerCase().includes(needle) ||
+        a.uploadedBy.toLowerCase().includes(needle) ||
+        stepNameOf(a).toLowerCase().includes(needle) ||
+        (businessOf(a.businessId)?.name.toLowerCase().includes(needle) ?? false),
+    );
+  const isLoading = attachmentsQ.isLoading || dataQ.isLoading;
+  const isError = attachmentsQ.isError || dataQ.isError;
+
+  const remove = async (a: Attachment) => {
+    setError(null);
+    try {
+      await removeAttachment.mutateAsync(a.id);
+      flash();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const download = async (a: Attachment) => {
+    setError(null);
+    const ok = await downloadAttachment(a);
+    if (!ok) setError(`"${a.fileName}" could not be downloaded — its contents are not available.`);
+  };
+
+  return (
+    <section className="panel-section view-panel-body">
+      <div className="section-banner">Document library</div>
+      <p className="sub" style={{ marginTop: 10 }}>
+        Every document uploaded to a business&rsquo;s workflow, across all businesses. A business&rsquo;s name opens
+        its record.
+        <SavedNote savedAt={savedAt} />
+      </p>
+      <FilterBox label="Filter documents" value={filter} onChange={setFilter} />
+      {error && <p className="save-error">{error}</p>}
+      <ListState
+        isLoading={isLoading}
+        isError={isError}
+        isEmpty={rows.length === 0}
+        emptyText={needle ? `No documents match "${filter}".` : "No documents uploaded yet."}
+        onRetry={() => {
+          void attachmentsQ.refetch();
+          void dataQ.refetch();
+        }}
+      >
+        <table className="table table-striped table-hover table-sm align-middle">
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Business</th>
+              <th>Step</th>
+              <th>Size</th>
+              <th>Type</th>
+              <th>Uploaded by</th>
+              <th>Uploaded at</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((a) => {
+              const business = businessOf(a.businessId);
+              return (
+                <tr key={a.id}>
+                  <td>{a.fileName}</td>
+                  <td>
+                    {business ? (
+                      <NameLink label={business.name} onOpen={() => openBusinessRecord(business)} />
+                    ) : (
+                      `Business #${a.businessId}`
+                    )}
+                  </td>
+                  <td>
+                    {a.stepNumber} — {stepNameOf(a)}
+                  </td>
+                  <td>{formatBytes(a.sizeBytes)}</td>
+                  <td>{a.contentType}</td>
+                  <td>{a.uploadedBy}</td>
+                  <td>{friendlyDateTime(a.uploadedAt)}</td>
+                  <td className="row-actions">
+                    <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => void download(a)}>
+                      Download
+                    </button>
+                    {editable && (
+                      <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => void remove(a)}>
+                        Remove
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </ListState>
+    </section>
+  );
+}
+
+// ------------------------------------------------------- communication
+
+type MailFolder = "inbox" | "sent";
+
+/** The mail panel: folder column (Inbox / Sent), message list,
+ * reading pane — the familiar three parts. Messages live in the
+ * one AppData object like everything else; the panel's business
+ * filter is ui-slice state so a business record can land the
+ * user here already filtered to that business's history.
+ * Admin composes and "sends" (the demo stores the message as
+ * sent — no real mail leaves the app; the host wires real mail
+ * per INTEGRATION.md §4.5) and toggles read/unread; a read-only
+ * role reads with no compose/send controls at all. */
+export function CommunicationBody(props: BodyProps): ReactElement {
+  const dispatch = useAppDispatch();
+  const editable = useCanEdit();
+  const claims = useAppSelector(selectClaims);
+  const messagesQ = useMessages();
+  const dataQ = useAppData();
+  const sendMessage = useSendMessage();
+  const saveMessage = useSaveMessage();
+  const businessFilter = useAppSelector(selectCommunicationBusinessId);
+  const [folder, setFolder] = useState<MailFolder>("inbox");
+  const [filter, setFilter] = useState("");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [composing, setComposing] = useState(false);
+  const [compose, setCompose] = useState({ businessId: 0, contactId: "", to: "", subject: "", body: "" });
+  const [error, setError] = useState<string | null>(null);
+  useDirtyGuard(props.panelId, composing && (compose.to !== "" || compose.subject !== "" || compose.body !== ""));
+
+  const businesses = dataQ.data?.businesses ?? [];
+  const contacts = dataQ.data?.contacts ?? [];
+  const links = dataQ.data?.businessContacts ?? [];
+  const businessOf = (id: number) => businesses.find((b) => b.id === id);
+  const contactOf = (id: number | undefined) => (id == null ? undefined : contacts.find((c) => c.id === id));
+  const all = messagesQ.data ?? [];
+  const inBusiness = businessFilter == null ? all : all.filter((m) => m.businessId === businessFilter);
+  const unreadCount = inBusiness.filter((m) => m.direction === "received" && !m.read).length;
+  const needle = filter.trim().toLowerCase();
+  const list = inBusiness
+    .filter((m) => (folder === "inbox" ? m.direction === "received" : m.direction === "sent"))
+    .filter(
+      (m) =>
+        !needle ||
+        m.subject.toLowerCase().includes(needle) ||
+        m.from.toLowerCase().includes(needle) ||
+        m.to.toLowerCase().includes(needle) ||
+        (businessOf(m.businessId)?.name.toLowerCase().includes(needle) ?? false),
+    )
+    .sort((a, b) => b.at.localeCompare(a.at));
+  const selected = all.find((m) => m.id === selectedId) ?? null;
+  const composeBusinessId = compose.businessId || businessFilter || businesses[0]?.id || 0;
+  const composeContacts = contacts.filter((c) =>
+    links.some((l) => l.businessId === composeBusinessId && l.contactId === c.id),
+  );
+
+  const openMessage = (m: Message) => {
+    setSelectedId(m.id);
+    setComposing(false);
+    // Opening an unread received message marks it read — an
+    // admin action; a read-only role mutates nothing.
+    if (editable && m.direction === "received" && !m.read) {
+      saveMessage.mutate(
+        { ...m, read: true },
+        { onError: (e) => setError(errorText(e)) },
+      );
+    }
+  };
+
+  const toggleRead = (m: Message) => {
+    saveMessage.mutate(
+      { ...m, read: !m.read },
+      { onError: (e) => setError(errorText(e)) },
+    );
+  };
+
+  const startCompose = () => {
+    setCompose({ businessId: businessFilter ?? businesses[0]?.id ?? 0, contactId: "", to: "", subject: "", body: "" });
+    setError(null);
+    setComposing(true);
+  };
+
+  const commitSend = async () => {
+    try {
+      const data = await sendMessage.mutateAsync({
+        businessId: composeBusinessId,
+        ...(compose.contactId ? { contactId: Number(compose.contactId) } : {}),
+        from: claims?.name ?? "Alex Morgan",
+        to: compose.to,
+        subject: compose.subject,
+        body: compose.body,
+      });
+      setComposing(false);
+      setCompose({ businessId: 0, contactId: "", to: "", subject: "", body: "" });
+      setFolder("sent");
+      const mine = (data.messages ?? [])
+        .filter((m) => m.direction === "sent")
+        .sort((a, b) => b.id - a.id)[0];
+      if (mine) setSelectedId(mine.id);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  return (
+    <section className="panel-section view-panel-body">
+      <div className="section-banner">Communication</div>
+      <div className="mail-toolbar">
+        <label>
+          Business{" "}
+          <select
+            className="form-select form-select-sm w-auto d-inline-block"
+            value={businessFilter ?? ""}
+            onChange={(e) =>
+              dispatch(communicationBusinessSelected(e.target.value === "" ? null : Number(e.target.value)))
+            }
+          >
+            <option value="">All businesses</option>
+            {businesses.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {editable && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={startCompose}>
+            Compose
+          </button>
+        )}
+      </div>
+      <FilterBox label="Search mail" value={filter} onChange={setFilter} />
+      {error && <p className="save-error">{error}</p>}
+      <div className="mail-layout">
+        <div className="mail-folders">
+          <div className="list-group">
+            <button
+              type="button"
+              className={folder === "inbox" ? "list-group-item list-group-item-action active" : "list-group-item list-group-item-action"}
+              onClick={() => setFolder("inbox")}
+            >
+              Inbox {unreadCount > 0 && <span className="badge text-bg-primary">{unreadCount} unread</span>}
+            </button>
+            <button
+              type="button"
+              className={folder === "sent" ? "list-group-item list-group-item-action active" : "list-group-item list-group-item-action"}
+              onClick={() => setFolder("sent")}
+            >
+              Sent
+            </button>
+          </div>
+        </div>
+        <div className="mail-list">
+          <ListState
+            isLoading={messagesQ.isLoading}
+            isError={messagesQ.isError}
+            isEmpty={list.length === 0}
+            emptyText={needle ? `No messages match "${filter}".` : folder === "inbox" ? "No received messages." : "No sent messages."}
+            onRetry={() => void messagesQ.refetch()}
+          >
+            {list.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={
+                  "mail-item" + (m.id === selectedId ? " on" : "") + (!m.read && m.direction === "received" ? " unread" : "")
+                }
+                onClick={() => openMessage(m)}
+              >
+                <span className="mail-item-top">
+                  <span>{folder === "inbox" ? m.from : m.to}</span>
+                  <span className="sub">{friendlyDateTime(m.at)}</span>
+                </span>
+                <span className="mail-item-subject">{m.subject}</span>
+                <span className="sub">{businessOf(m.businessId)?.name ?? `Business #${m.businessId}`}</span>
+              </button>
+            ))}
+          </ListState>
+        </div>
+        <div className="mail-reading">
+          {composing ? (
+            <form
+              className="mail-compose"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void commitSend();
+              }}
+            >
+              <h3>New message</h3>
+              <label>
+                Business{" "}
+                <select
+                  className="form-select form-select-sm"
+                  value={composeBusinessId}
+                  onChange={(e) => setCompose((c) => ({ ...c, businessId: Number(e.target.value), contactId: "", to: "" }))}
+                >
+                  {businesses.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Contact{" "}
+                <select
+                  className="form-select form-select-sm"
+                  value={compose.contactId}
+                  onChange={(e) => {
+                    const c = contactOf(Number(e.target.value));
+                    setCompose((prev) => ({ ...prev, contactId: e.target.value, to: c ? c.name : prev.to }));
+                  }}
+                >
+                  <option value="">— pick a contact to fill To —</option>
+                  {composeContacts.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                To{" "}
+                <input
+                  className="form-control form-control-sm"
+                  value={compose.to}
+                  onChange={(e) => setCompose((c) => ({ ...c, to: e.target.value }))}
+                />
+              </label>
+              <label>
+                Subject{" "}
+                <input
+                  className="form-control form-control-sm"
+                  value={compose.subject}
+                  onChange={(e) => setCompose((c) => ({ ...c, subject: e.target.value }))}
+                />
+              </label>
+              <label>
+                Body{" "}
+                <textarea
+                  className="form-control form-control-sm"
+                  rows={8}
+                  value={compose.body}
+                  onChange={(e) => setCompose((c) => ({ ...c, body: e.target.value }))}
+                />
+              </label>
+              <div className="row-actions">
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!compose.to.trim() || !compose.subject.trim()}>
+                  Send
+                </button>
+                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setComposing(false)}>
+                  Cancel
+                </button>
+              </div>
+              <p className="sub">Demo only: sending stores the message in Sent — no real mail leaves the app.</p>
+            </form>
+          ) : selected ? (
+            <article className="mail-message">
+              <h3>{selected.subject}</h3>
+              <p className="sub">
+                From{" "}
+                {contactOf(selected.contactId) && selected.direction === "received" ? (
+                  <NameLink
+                    label={selected.from}
+                    onOpen={() => openContactRecord(contactOf(selected.contactId)!)}
+                  />
+                ) : (
+                  selected.from
+                )}{" "}
+                · To{" "}
+                {contactOf(selected.contactId) && selected.direction === "sent" ? (
+                  <NameLink label={selected.to} onOpen={() => openContactRecord(contactOf(selected.contactId)!)} />
+                ) : (
+                  selected.to
+                )}{" "}
+                · {friendlyDateTime(selected.at)}
+              </p>
+              <p className="sub">
+                Business:{" "}
+                {businessOf(selected.businessId) ? (
+                  <NameLink
+                    label={businessOf(selected.businessId)!.name}
+                    onOpen={() => openBusinessRecord(businessOf(selected.businessId)!)}
+                  />
+                ) : (
+                  `Business #${selected.businessId}`
+                )}
+              </p>
+              <p className="mail-body">{selected.body}</p>
+              {editable && selected.direction === "received" && (
+                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => toggleRead(selected)}>
+                  {selected.read ? "Mark unread" : "Mark read"}
+                </button>
+              )}
+            </article>
+          ) : (
+            <p className="sub">Select a message to read it.</p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------- contact directory
+
+/** The directory: a lookup-first VIEW over the existing contacts
+ * collection (directoryEntries in app-data.ts) — search by name
+ * or by associated business, entries as directory listings.
+ * Deliberately NOT a second editor: the entry's name links to
+ * the contact record, where an admin edits (the Contacts panel
+ * keeps the grid editing). The listing shows only the fields
+ * the schema carries — name, businesses, the representing
+ * sign-in user and their role; the contacts schema has no
+ * email/phone/notes fields, so the directory shows none. */
+export function ContactDirectoryBody(): ReactElement {
+  const dataQ = useAppData();
+  const [filter, setFilter] = useState("");
+  const entries = searchDirectory(directoryEntries(dataQ.data ?? emptyData), filter);
+
+  return (
+    <section className="panel-section view-panel-body">
+      <div className="section-banner">Contact directory</div>
+      <p className="sub" style={{ marginTop: 10 }}>
+        Find a contact by name or by the business they are attached to. A name opens the contact&rsquo;s record.
+      </p>
+      <FilterBox label="Search the directory" value={filter} onChange={setFilter} />
+      <ListState
+        isLoading={dataQ.isLoading}
+        isError={dataQ.isError}
+        isEmpty={entries.length === 0}
+        emptyText={filter.trim() ? `No contacts match "${filter}".` : "No contacts yet."}
+        onRetry={() => void dataQ.refetch()}
+      >
+        <div className="directory-list">
+          {entries.map((e) => (
+            <div key={e.contact.id} className="directory-entry">
+              <div className="directory-entry-head">
+                <NameLink label={e.contact.name} onOpen={() => openContactRecord(e.contact)} />
+                {e.user && (
+                  <span className={e.user.role === "admin" ? "badge text-bg-success" : "badge text-bg-warning"}>
+                    {e.user.role}
+                  </span>
+                )}
+              </div>
+              <div className="sub">
+                Businesses:{" "}
+                {e.businesses.length > 0
+                  ? e.businesses.map((b, i) => (
+                      <span key={b.id}>
+                        {i > 0 ? ", " : ""}
+                        <NameLink label={b.name} onOpen={() => openBusinessRecord(b)} />
+                      </span>
+                    ))
+                  : "—"}
+              </div>
+              <div className="sub">
+                {e.user
+                  ? `Sign-in user: ${e.user.name} (${e.user.role}${e.user.role === "contact" ? " — no console access" : ""})`
+                  : "No sign-in user represents this contact."}
+              </div>
+            </div>
+          ))}
+        </div>
+      </ListState>
+    </section>
+  );
+}
+
+// ---------------------------------------------------- compliance report
+
+/** The compliance report: the seven-step workflow per business
+ * IS the compliance checklist, so this is a read-only derivation
+ * over the existing steps (businessCompliance in app-data.ts) —
+ * no new store, no editing controls, for every role that can
+ * see it. The current step is where work resumes; clicking it
+ * opens that business's workflow. */
+export function ComplianceReportBody(): ReactElement {
+  const dispatch = useAppDispatch();
+  const dataQ = useAppData();
+  const [filter, setFilter] = useState("");
+  const data = dataQ.data ?? emptyData;
+  const allRows = data.businesses.map((b) => businessCompliance(data, b));
+  const summary = complianceSummary(allRows);
+  const needle = filter.trim().toLowerCase();
+  const rows = allRows
+    .filter((r) => !needle || r.business.name.toLowerCase().includes(needle))
+    .sort((a, b) => a.percentComplete - b.percentComplete || a.business.name.localeCompare(b.business.name));
+
+  return (
+    <section className="panel-section view-panel-body">
+      <div className="section-banner">Compliance report</div>
+      <div className="compliance-summary">
+        <span>
+          <strong>{summary.fullyComplete}</strong> fully complete
+        </span>
+        <span>
+          <strong>{summary.inProgress}</strong> in progress
+        </span>
+        <span>
+          <strong>{summary.notStarted}</strong> not started
+        </span>
+        <span className="progress-wrap">
+          <span
+            className="progress"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={summary.overallPercent}
+            aria-label={`Overall completion ${summary.overallPercent} percent`}
+            style={{ width: 120 }}
+          >
+            <span className="progress-bar" style={{ width: `${summary.overallPercent}%` }} />
+          </span>
+          <span>{summary.overallPercent}% complete overall</span>
+        </span>
+      </div>
+      <FilterBox label="Filter businesses" value={filter} onChange={setFilter} />
+      <ListState
+        isLoading={dataQ.isLoading}
+        isError={dataQ.isError}
+        isEmpty={rows.length === 0}
+        emptyText={needle ? `No businesses match "${filter}".` : "No businesses yet."}
+        onRetry={() => void dataQ.refetch()}
+      >
+        <table className="table table-striped table-hover table-sm align-middle">
+          <thead>
+            <tr>
+              <th>Business</th>
+              <th className="num">Complete</th>
+              <th className="num">Reviewed</th>
+              <th className="num">Draft</th>
+              <th>Progress</th>
+              <th>Current step — where work resumes</th>
+              <th>Last activity</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.business.id}>
+                <td>
+                  <NameLink label={r.business.name} onOpen={() => openBusinessRecord(r.business)} />
+                </td>
+                <td className="num">{r.complete}</td>
+                <td className="num">{r.reviewed}</td>
+                <td className="num">{r.draft}</td>
+                <td>
+                  <span className="progress-wrap">
+                    <span
+                      className="progress"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={r.total}
+                      aria-valuenow={r.complete}
+                      aria-label={`${r.complete} of ${r.total} steps complete`}
+                      style={{ width: 90 }}
+                    >
+                      <span className="progress-bar" style={{ width: `${r.percentComplete}%` }} />
+                    </span>
+                    <span>
+                      {r.complete} of {r.total} complete ({r.percentComplete}%)
+                    </span>
+                  </span>
+                </td>
+                <td>
+                  {r.currentStep ? (
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => openWorkflowForBusiness(dispatch, r.business.id)}
+                      title={`Open the workflow for ${r.business.name}`}
+                    >
+                      Step {r.currentStep.stepNumber} — {r.currentStep.name}
+                    </button>
+                  ) : (
+                    "All steps complete"
+                  )}
+                </td>
+                <td>{r.lastActivityAt ? friendlyDateTime(r.lastActivityAt) : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ListState>
+      <p className="sub">
+        Read-only report over the workflow data. Steps are not tied to review periods in the data, so the report
+        cannot be filtered by period — see the delivery notes.
+      </p>
     </section>
   );
 }
@@ -1113,6 +1945,10 @@ function BusinessRecordBody(props: { businessId: number; panelId: string }): Rea
     .map((l) => data?.contacts.find((c) => c.id === l.contactId))
     .filter((c): c is Contact => c != null);
   const periods = (data?.periods ?? []).filter((p) => p.businessId === props.businessId);
+  const messages = (data?.messages ?? [])
+    .filter((m) => m.businessId === props.businessId)
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 5);
   const history = (data?.workflowHistory ?? [])
     .filter((h) => h.businessId === props.businessId)
     .sort((a, b) => b.capturedAt.localeCompare(a.capturedAt) || b.stepNumber - a.stepNumber);
@@ -1255,6 +2091,32 @@ function BusinessRecordBody(props: { businessId: number; panelId: string }): Rea
         </ul>
       ) : (
         <p className="sub">No periods for this business.</p>
+      )}
+
+      <h3>Communication</h3>
+      {messages.length > 0 ? (
+        <>
+          <ul className="record-list">
+            {messages.map((m) => (
+              <li key={m.id}>
+                <span className="sub">
+                  {m.direction === "received" ? "Received" : "Sent"} · {friendlyDateTime(m.at)} ·{" "}
+                </span>
+                {m.subject}{" "}
+                <span className="sub">({m.direction === "received" ? `from ${m.from}` : `to ${m.to}`})</span>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className="btn btn-outline-secondary btn-sm"
+            onClick={() => openCommunicationForBusiness(dispatch, business.id)}
+          >
+            Open communication
+          </button>
+        </>
+      ) : (
+        <p className="sub">No messages with this business yet.</p>
       )}
 
       <details className="record-history">
