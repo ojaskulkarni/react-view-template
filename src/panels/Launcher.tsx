@@ -21,9 +21,13 @@
 //      Docked (step 4; the mode also governs panels opened after
 //      startup).
 //
-// Full screen, the launcher is the only thing showing (shell.css
-// collapses the surface under it on narrow screens is a host
-// choice; the launcher itself is always the navigation).
+// Host placement (App.tsx): on desktop the launcher is the left
+// column. On mobile (≤900px) the host hides it behind a slim
+// placeholder bar and renders this same launcher in an overlay
+// drawer; the host's onNavigate prop then closes the drawer
+// after any pick here (a panel, an open-panel entry, a layout
+// action). The launcher itself neither knows nor cares which
+// placement it is in — it is always the navigation.
 
 import { useEffect, type MutableRefObject, type ReactElement } from "react";
 import {
@@ -51,6 +55,11 @@ export interface LauncherProps {
    * the binding's Escape rule can see an overlay is open. */
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
+  /** A navigation pick happened (a panel opened/focused, an
+   * open-panel entry focused, a layout action chosen). The
+   * mobile host passes this to close the launcher drawer after
+   * the pick; the desktop host omits it — the column stays. */
+  onNavigate?: () => void;
 }
 
 /** The demo sign-in block. DEMO ONLY (claims.ts): the token is
@@ -118,9 +127,11 @@ export function Launcher(props: LauncherProps): ReactElement {
 
   const openOrFocus = (panel: { id: string; title: string }) => {
     props.engineRef.current?.openPanel({ id: panel.id, title: panel.title });
+    props.onNavigate?.();
   };
   const focus = (panelId: string) => {
     props.engineRef.current?.focusPanel(panelId);
+    props.onNavigate?.();
   };
 
   return (
@@ -177,6 +188,7 @@ export function Launcher(props: LauncherProps): ReactElement {
               onClick={() => {
                 dispatch(dockAllRequested());
                 props.onMenuOpenChange(false);
+                props.onNavigate?.();
               }}
             >
               Dock
@@ -187,6 +199,7 @@ export function Launcher(props: LauncherProps): ReactElement {
               onClick={() => {
                 dispatch(layoutReset());
                 props.onMenuOpenChange(false);
+                props.onNavigate?.();
               }}
             >
               Reset layout
@@ -200,6 +213,7 @@ export function Launcher(props: LauncherProps): ReactElement {
               onClick={() => {
                 dispatch(layoutModeChanged("tabbed"));
                 props.onMenuOpenChange(false);
+                props.onNavigate?.();
               }}
             >
               Tabbed layout{layoutMode === "tabbed" ? " ✓" : ""}
@@ -212,6 +226,7 @@ export function Launcher(props: LauncherProps): ReactElement {
               onClick={() => {
                 dispatch(layoutModeChanged("docked"));
                 props.onMenuOpenChange(false);
+                props.onNavigate?.();
               }}
             >
               Docked layout{layoutMode === "docked" ? " ✓" : ""}

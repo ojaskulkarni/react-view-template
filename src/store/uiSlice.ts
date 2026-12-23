@@ -23,12 +23,22 @@ export interface UiState {
   communicationBusinessId: number | null;
   /** Recent search texts, newest first, de-duplicated, capped. */
   recentSearches: string[];
+  /** The viewport is at mobile width (≤ MOBILE_BREAKPOINT_PX,
+   * layoutSlice.ts): the host hides the launcher behind the
+   * placeholder/drawer and the effective layout mode is tabbed
+   * (layoutSlice's effectiveLayoutMode). A measured fact about
+   * the window, kept current by App's matchMedia listener —
+   * session-only like everything in this slice, and it lives
+   * here (not in the layout slice) precisely so redux-persist
+   * never stores it: the persist whitelist is layout-only. */
+  viewportMobile: boolean;
 }
 
 const initialState: UiState = {
   workflowBusinessId: null,
   communicationBusinessId: null,
   recentSearches: [],
+  viewportMobile: false,
 };
 
 const MAX_RECENT_SEARCHES = 6;
@@ -54,6 +64,9 @@ const uiSlice = createSlice({
     recentSearchesCleared(state) {
       state.recentSearches = [];
     },
+    viewportMobileChanged(state, action: PayloadAction<boolean>) {
+      state.viewportMobile = action.payload;
+    },
   },
 });
 
@@ -62,6 +75,7 @@ export const {
   communicationBusinessSelected,
   searchRemembered,
   recentSearchesCleared,
+  viewportMobileChanged,
 } = uiSlice.actions;
 export default uiSlice.reducer;
 
@@ -76,3 +90,4 @@ export const selectWorkflowBusinessId = (state: UiRootState): number | null =>
 export const selectCommunicationBusinessId = (state: UiRootState): number | null =>
   state.ui.communicationBusinessId;
 export const selectRecentSearches = (state: UiRootState): string[] => state.ui.recentSearches;
+export const selectViewportMobile = (state: UiRootState): boolean => state.ui.viewportMobile;

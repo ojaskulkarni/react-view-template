@@ -102,6 +102,7 @@ import {
   PANEL_REGISTRY,
   layoutChanged,
   selectArrangementRequest,
+  selectEffectiveLayoutMode,
   selectEnvelope,
   selectLayoutMode,
   selectPanels,
@@ -239,7 +240,14 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   const envelope = useAppSelector(selectEnvelope);
   const panels = useAppSelector(selectPanels);
   const arrangementRequest = useAppSelector(selectArrangementRequest);
-  const layoutMode = useAppSelector(selectLayoutMode);
+  // The binding builds and opens panels in the EFFECTIVE mode
+  // (tabbed on a mobile viewport, the saved mode otherwise —
+  // layoutSlice's effectiveLayoutMode); the saved mode is
+  // subscribed alongside it only for the built-mode bookkeeping
+  // below (a restored arrangement stands as built in the saved
+  // mode). layoutModeRef mirrors the effective mode.
+  const layoutMode = useAppSelector(selectEffectiveLayoutMode);
+  const savedLayoutMode = useAppSelector(selectLayoutMode);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<DockviewApi | null>(null);
@@ -256,11 +264,19 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   const askOpenRef = useRef<boolean>(props.askOpen ?? false);
   const envelopeRef = useRef<DockviewLayoutEnvelope>(envelope);
   const layoutModeRef = useRef<LayoutMode>(layoutMode);
+  const savedModeRef = useRef<LayoutMode>(savedLayoutMode);
+  /** The mode the live arrangement was last built (or restored)
+   * in. The effective-mode rebuild below compares against it:
+   * a crossing rebuilds only when the arrangement on screen is
+   * not already in the effective mode. Null until the first
+   * build/restore lands. */
+  const builtModeRef = useRef<LayoutMode | null>(null);
   const engineHolderRef = useRef<MutableRefObject<PanelEngineFacade | null>>(props.engineRef);
 
   useLayoutEffect(() => {
     envelopeRef.current = envelope;
     layoutModeRef.current = layoutMode;
+    savedModeRef.current = savedLayoutMode;
     overlayOpenRef.current = props.overlayOpen ?? false;
     askOpenRef.current = props.askOpen ?? false;
     engineHolderRef.current = props.engineRef;
@@ -613,6 +629,7 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     const active = envelopeRef.current.activePanelId;
     if (active && list.some((d) => d.id === active)) api.getPanel(active)?.api.setActive();
     zOrderRef.current = list.map((d) => d.id);
+    builtModeRef.current = layoutModeRef.current;
   };
 
   const restoreEnvelope = (env: DockviewLayoutEnvelope) => {
@@ -629,6 +646,12 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
           target.activePanelId,
         );
         activeRef.current = target.activePanelId || null;
+        // A restored arrangement stands as built in the SAVED
+        // mode (the mode its layout was saved under); if the
+        // effective mode differs — the app loaded at mobile
+        // width — ensureEffectiveMode rebuilds it right after
+        // the restore (see onReady).
+        builtModeRef.current = savedModeRef.current;
         syncLayout();
         return;
       } catch {
@@ -639,6 +662,30 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     buildFromPanels(api, target.panels);
     syncLayout();
   };
+
+  // ------------------------------------- effective-mode rebuilds
+  // When the EFFECTIVE mode changes — the viewport crossing the
+  // mobile breakpoint in either direction — rebuild the current
+  // panels in the new mode. A saved-mode change from the
+  // launcher's layout menu travels as an arrangementRequest
+  // instead: its rebuild lands first (the effect below is
+  // declared after that one) and updates builtModeRef through
+  // buildFromPanels, so this path then no-ops — the two paths
+  // share buildFromPanels and never double-build. The saved
+  // mode itself is never touched here: crossing back restores
+  // it exactly.
+
+  const ensureEffectiveMode = () => {
+    const api = apiRef.current;
+    if (!api || builtModeRef.current == null) return;
+    if (builtModeRef.current === layoutModeRef.current) return;
+    buildFromPanels(api, envelopeRef.current.panels);
+    syncLayout();
+  };
+  const ensureModeRef = useRef(ensureEffectiveMode);
+  useLayoutEffect(() => {
+    ensureModeRef.current = ensureEffectiveMode;
+  });
 
   // --------------------------------------------------------- ready
 
@@ -707,6 +754,11 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     // Initial restore: the persisted envelope (PersistGate has
     // already rehydrated it), or the startup config it carries.
     restoreEnvelope(envelopeRef.current);
+    // Loaded at mobile width with a saved docked arrangement?
+    // The restore stands as built in the saved mode, so this
+    // rebuilds the same panels tabbed — the effective mode from
+    // the first paint on.
+    ensureModeRef.current();
   };
 
   // ------------------------------------------- arrangement requests
@@ -725,6 +777,16 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     syncLayout();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrangementRequest]);
+
+  // The viewport crossed the mobile breakpoint (or the saved
+  // mode changed): if the live arrangement is not in the
+  // effective mode, rebuild it in it. Declared AFTER the
+  // arrangement-request effect so a menu-driven mode change —
+  // which arrives as both a request and an effective-mode
+  // change — is built once, by the request.
+  useEffect(() => {
+    ensureModeRef.current();
+  }, [layoutMode]);
 
   // ------------------------------------------------------ observers
 

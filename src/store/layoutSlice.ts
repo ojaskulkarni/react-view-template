@@ -50,6 +50,34 @@ export function registryPanel(panelId: string): ViewPanelDescriptor | undefined 
  * startup alike. */
 export type LayoutMode = "tabbed" | "docked";
 
+/** The mobile shell breakpoint (px): at or under this viewport
+ * width the host swaps the launcher column for the placeholder +
+ * drawer (App.tsx) and the effective layout mode is tabbed (see
+ * effectiveLayoutMode). ONE number, two consumers: App's
+ * matchMedia listener measures the viewport against it and
+ * dispatches the result into the ui slice, and shell.css's
+ * mobile section is written against the same width. (The
+ * pre-mobile shell stacked the launcher above the surface under
+ * a 640px rule in shell.css; the drawer replaced that rule —
+ * 900px is the breakpoint the mobile design settled on,
+ * Dec 23, 2026.) */
+export const MOBILE_BREAKPOINT_PX = 900;
+
+/** The mode the panels are actually presented in. On a mobile
+ * viewport (the ui slice's viewportMobile — a session fact,
+ * never persisted) the presentation is ALWAYS tabbed: docked
+ * groups side by side have no room to be useful. The saved mode
+ * (LayoutState.layoutMode) is untouched by this — it is only
+ * overridden for presentation, never overwritten, and the
+ * override never marks the layout user-modified — so widening
+ * the viewport back restores exactly the mode the user picked.
+ * The binding builds and opens panels in the effective mode
+ * (selectEffectiveLayoutMode, below) and rebuilds the current
+ * panels when it changes. */
+export function effectiveLayoutMode(savedMode: LayoutMode, viewportMobile: boolean): LayoutMode {
+  return viewportMobile ? "tabbed" : savedMode;
+}
+
 /** Which panels open at first launch, and which is active. The
  * Search panel is registered but not opened — it opens on demand
  * from the launcher. */
@@ -161,3 +189,20 @@ export const selectActivePanelId = (state: LayoutRootState): string =>
   state.layout.envelope.activePanelId || "";
 export const selectArrangementRequest = (state: LayoutRootState) => state.layout.arrangementRequest;
 export const selectLayoutMode = (state: LayoutRootState): LayoutMode => state.layout.layoutMode;
+
+/** Cross-slice root shape for the effective-mode selector: the
+ * saved mode from this slice, the viewport fact from the ui
+ * slice (named structurally — the ui slice's own state type
+ * stays its own). */
+interface EffectiveLayoutRootState {
+  layout: LayoutState;
+  ui: { viewportMobile: boolean };
+}
+
+/** The presentation mode (effectiveLayoutMode over the saved
+ * mode and the viewport): what the binding builds in and what
+ * post-startup opens follow. The launcher's layout menu keeps
+ * reading selectLayoutMode — it edits the SAVED mode, which is
+ * exactly what its Tabbed/Docked items set. */
+export const selectEffectiveLayoutMode = (state: EffectiveLayoutRootState): LayoutMode =>
+  effectiveLayoutMode(state.layout.layoutMode, state.ui.viewportMobile);

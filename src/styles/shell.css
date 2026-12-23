@@ -56,13 +56,26 @@
 .rvt-header-actions button:hover { background: var(--ui-hover-bg); }
 .rvt-header-actions button:disabled { opacity: .4; cursor: default; }
 
-/* Narrow screens: the launcher stacks above the surface. */
-@media (max-width: 640px) {
-  .app-body { flex-direction: column; }
-  .launcher { width: 100%; }
-  .launcher-panels { flex-direction: row; flex-wrap: wrap; }
-  .launcher-panels button { width: auto; flex: 1 1 auto; }
-}
+/* Mobile shell (≤900px — MOBILE_BREAKPOINT_PX in
+   store/layoutSlice.ts): the host (App.tsx) swaps the launcher
+   column for the placeholder bar and renders the launcher
+   itself in an overlay drawer over the surface, so the surface
+   keeps the full width. These classes only ever render at
+   mobile width — the host gates them on the same breakpoint —
+   so they need no media query of their own. (They replace the
+   pre-mobile rule that stacked the launcher above the surface
+   at 640px: stacking ate the phone's height; the drawer does
+   not touch the surface's.) */
+.launcher-placeholder { flex: none; width: 52px; display: flex; }
+.launcher-placeholder button { flex: 1; display: flex; flex-direction: column; align-items: center;
+  gap: 6px; padding: 12px 4px; border: 1px solid var(--line); background: #fff; color: var(--ink);
+  border-radius: 14px; box-shadow: var(--card-shadow); cursor: pointer; font: inherit; font-size: 12px; }
+.launcher-placeholder button:hover { background: var(--ui-hover-bg); }
+.launcher-placeholder button > span:first-child { font-size: 18px; line-height: 1; }
+.launcher-backdrop { position: fixed; inset: 0; background: rgba(28, 35, 51, .38); z-index: 60; }
+.launcher-drawer { position: fixed; top: 0; left: 0; bottom: 0; z-index: 61;
+  display: flex; padding: 12px 0 12px 12px; }
+.launcher-drawer .launcher { height: 100%; max-width: calc(100vw - 64px); }
 
 /* ------------------------------------------------ step 4 bodies
    The POC panels' own styling: sign-in block, editable grids,
