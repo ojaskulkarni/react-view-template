@@ -340,6 +340,32 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     for (const l of maxListenersRef.current) l();
   };
 
+  /** Keep the newly active panel's tab visible in its group's
+   * tab strip: the strip scrolls horizontally (shell.css's
+   * many-tab rules), and activating a panel — a launcher pick,
+   * a close shifting focus — should never leave its tab
+   * off-screen. The tab element is the framework's own DOM
+   * (.dv-active-tab inside the group's element), measured
+   * live, never reconstructed; deferred a frame so the
+   * framework's active class has landed before we look. */
+  const scrollActiveTabIntoView = (panel: IDockviewPanel) => {
+    try {
+      const groupEl = (panel.group as unknown as { element?: HTMLElement } | undefined)?.element;
+      if (!groupEl) return;
+      requestAnimationFrame(() => {
+        try {
+          groupEl
+            .querySelector(".dv-tab.dv-active-tab")
+            ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        } catch {
+          /* best-effort: the tab strip keeps its scroll position */
+        }
+      });
+    } catch {
+      /* best-effort: the tab strip keeps its scroll position */
+    }
+  };
+
   // ------------------------------------------- floating maximize
   // The framework cannot maximize a floating group, so the fill is
   // the engine's geometry pair, applied through the framework's
@@ -734,7 +760,10 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     // Obligation 4: the active panel from the framework's event.
     api.onDidActivePanelChange((e) => {
       activeRef.current = e.panel?.id ?? null;
-      if (e.panel) zOrderRef.current = bringPanelToFront(zOrderRef.current, e.panel.id);
+      if (e.panel) {
+        zOrderRef.current = bringPanelToFront(zOrderRef.current, e.panel.id);
+        scrollActiveTabIntoView(e.panel);
+      }
       syncLayout();
     });
     api.onDidRemovePanel((panel) => {

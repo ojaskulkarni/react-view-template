@@ -19,7 +19,10 @@
 //      dropping floating groups), Reset layout (restore the
 //      startup config), and the layout mode switch — Tabbed /
 //      Docked (step 4; the mode also governs panels opened after
-//      startup).
+//      startup). On a mobile viewport the Docked item is not
+//      rendered at all: the presentation there is always
+//      tabbed (layoutSlice's effectiveLayoutMode), so the item
+//      would promise a switch the shell cannot show.
 //
 // Host placement (App.tsx) is derived from the open-panel
 // count (layoutSlice's launcherPlacement), at every width: with
@@ -45,6 +48,7 @@ import {
   selectPanels,
 } from "../store/layoutSlice";
 import { selectClaims, signedIn, signedOut } from "../store/authSlice";
+import { selectViewportMobile } from "../store/uiSlice";
 import { issueDemoToken } from "../auth/claims";
 import { useUsers } from "../data/hooks";
 import { useAppDispatch, useAppSelector } from "../store/store";
@@ -115,6 +119,7 @@ export function Launcher(props: LauncherProps): ReactElement {
   const panels = useAppSelector(selectPanels);
   const activePanelId = useAppSelector(selectActivePanelId);
   const layoutMode = useAppSelector(selectLayoutMode);
+  const viewportMobile = useAppSelector(selectViewportMobile);
   const openEntries = openViewEntriesFromPanels(panels, activePanelId);
   const { menuOpen, onMenuOpenChange } = props;
 
@@ -220,19 +225,21 @@ export function Launcher(props: LauncherProps): ReactElement {
             >
               Tabbed layout{layoutMode === "tabbed" ? " ✓" : ""}
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              aria-pressed={layoutMode === "docked"}
-              className={layoutMode === "docked" ? "on" : undefined}
-              onClick={() => {
-                dispatch(layoutModeChanged("docked"));
-                props.onMenuOpenChange(false);
-                props.onNavigate?.();
-              }}
-            >
-              Docked layout{layoutMode === "docked" ? " ✓" : ""}
-            </button>
+            {!viewportMobile && (
+              <button
+                type="button"
+                role="menuitem"
+                aria-pressed={layoutMode === "docked"}
+                className={layoutMode === "docked" ? "on" : undefined}
+                onClick={() => {
+                  dispatch(layoutModeChanged("docked"));
+                  props.onMenuOpenChange(false);
+                  props.onNavigate?.();
+                }}
+              >
+                Docked layout{layoutMode === "docked" ? " ✓" : ""}
+              </button>
+            )}
           </div>
         )}
       </div>

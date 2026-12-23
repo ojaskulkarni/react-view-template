@@ -47,8 +47,33 @@
 // the 52px placeholder bar the mobile shell first shipped was
 // removed the same day the placement rule landed: the floating
 // toggle replaces it.
+//
+// Portrait (Dec 23, 2026, later): in a portrait viewport
+// (height ≥ width — a phone or tablet held upright, a tall
+// window) the header band is not rendered at all: vertical
+// space is the scarce axis there, and the band's title earns
+// nothing. The shell is a flex column, so the unmounted header
+// leaves no gap — the body takes the full viewport height.
+// Landscape renders the band exactly as before. The
+// measurement is a second matchMedia listener beside the
+// width one, landing in the ui slice's viewportPortrait
+// (session-only, like its sibling).
+//
+// Movable drawer (Dec 23, 2026, later): the launcher drawer
+// can be dragged by the handle strip at its top and parked
+// anywhere on screen. The dragged offset lives in the ui
+// slice (launcherDrawerPos, session-only, clamped by the
+// reducer so the drawer always stays reachable); closing and
+// reopening keeps it, and the placement flip back to the
+// column forgets it.
 
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+} from "react";
 import type { PanelEngineFacade } from "./panels/engine";
 import { Launcher } from "./panels/Launcher";
 import { PanelSurface } from "./panels/binding";
@@ -57,8 +82,14 @@ import { selectClaims } from "./store/authSlice";
 import { MOBILE_BREAKPOINT_PX, selectLauncherPlacement } from "./store/layoutSlice";
 import {
   launcherDrawerChanged,
+  launcherDrawerMoved,
+  launcherDrawerPositionReset,
   selectLauncherDrawerOpen,
+  selectLauncherDrawerPos,
+  selectViewportPortrait,
   viewportMobileChanged,
+  viewportPortraitChanged,
+  type LauncherDrawerPosition,
 } from "./store/uiSlice";
 import { useAppDispatch, useAppSelector } from "./store/store";
 
@@ -69,16 +100,27 @@ export default function App(): ReactElement {
   const claims = useAppSelector(selectClaims);
   const placement = useAppSelector(selectLauncherPlacement);
   const drawerOpen = useAppSelector(selectLauncherDrawerOpen);
+  const drawerPos = useAppSelector(selectLauncherDrawerPos);
+  const viewportPortrait = useAppSelector(selectViewportPortrait);
   const contactBlocked = isContact(claims);
 
-  // The viewport measurement: one matchMedia listener for the
-  // app's life, dispatching only on a crossing (the reducer
-  // stores the same value harmlessly, but the listener's change
-  // event already fires only then).
+  // The viewport measurements: one matchMedia listener each
+  // for the app's life, dispatching only on a crossing (the
+  // reducers store the same value harmlessly, but the
+  // listeners' change events already fire only then).
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const query = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT_PX}px)`);
     const apply = () => dispatch(viewportMobileChanged(query.matches));
+    apply();
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(orientation: portrait)");
+    const apply = () => dispatch(viewportPortraitChanged(query.matches));
     apply();
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
@@ -91,13 +133,62 @@ export default function App(): ReactElement {
 
   // The column returning (the last open panel closed) unmounts
   // the drawer; forget it was open, so the next panel opened
-  // starts from the toggle, closed.
+  // starts from the toggle, closed — and forget where it was
+  // dragged to, so it comes back at its default spot.
   useEffect(() => {
-    if (placement === "column" && drawerOpen) {
+    if (placement !== "column") return;
+    if (drawerOpen) {
       dispatch(launcherDrawerChanged(false));
       setMenuOpen(false);
     }
-  }, [placement, drawerOpen, dispatch]);
+    if (drawerPos) dispatch(launcherDrawerPositionReset());
+  }, [placement, drawerOpen, drawerPos, dispatch]);
+
+  // ------------------------------------------------ drawer drag
+  // The drawer's handle starts a drag: pointer moves on the
+  // window dispatch launcherDrawerMoved candidates (the reducer
+  // clamps them against the bounds measured at drag start),
+  // pointer up ends it. Only the handle carries the handler,
+  // so the launcher's own buttons and scrolling never start
+  // a drag. The position mirror lets a second drag continue
+  // from where the last one parked the drawer.
+
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const drawerPosRef = useRef<LauncherDrawerPosition | null>(null);
+  useEffect(() => {
+    drawerPosRef.current = drawerPos;
+  }, [drawerPos]);
+
+  const onDrawerHandlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const drawerEl = drawerRef.current;
+    if (!drawerEl) return;
+    e.preventDefault();
+    const base = drawerPosRef.current ?? { x: 0, y: 0 };
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const bounds = {
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      drawerWidth: drawerEl.offsetWidth,
+      drawerHeight: drawerEl.offsetHeight,
+    };
+    const onMove = (ev: PointerEvent) => {
+      dispatch(
+        launcherDrawerMoved({
+          x: base.x + (ev.clientX - startX),
+          y: base.y + (ev.clientY - startY),
+          ...bounds,
+        }),
+      );
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
 
   // Escape closes the drawer — but the layout menu inside it
   // outranks it: with the menu open, the launcher's own Escape
@@ -117,10 +208,12 @@ export default function App(): ReactElement {
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <h1>React View Template</h1>
-        <p className="sub">List panels over a .NET MVC portal — Dockview surface, Redux-persisted layout, TanStack Query data.</p>
-      </header>
+      {!viewportPortrait && (
+        <header className="app-header">
+          <h1>React View Template</h1>
+          <p className="sub">List panels over a .NET MVC portal — Dockview surface, Redux-persisted layout, TanStack Query data.</p>
+        </header>
+      )}
       <div className="app-body">
         {placement === "column" ? (
           <Launcher engineRef={engineRef} menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} />
@@ -141,7 +234,20 @@ export default function App(): ReactElement {
             {drawerOpen && (
               <>
                 <div className="launcher-backdrop" onClick={closeDrawer} />
-                <div className="launcher-drawer">
+                <div
+                  className="launcher-drawer"
+                  ref={drawerRef}
+                  style={
+                    drawerPos
+                      ? { transform: `translate(${drawerPos.x}px, ${drawerPos.y}px)` }
+                      : undefined
+                  }
+                >
+                  <div
+                    className="launcher-drawer-handle"
+                    title="Drag to move the launcher"
+                    onPointerDown={onDrawerHandlePointerDown}
+                  />
                   <Launcher
                     engineRef={engineRef}
                     menuOpen={menuOpen}

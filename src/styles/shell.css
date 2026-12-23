@@ -76,8 +76,21 @@
 .launcher-toggle > span:first-child { font-size: 16px; line-height: 1; }
 .launcher-backdrop { position: fixed; inset: 0; background: rgba(28, 35, 51, .38); z-index: 60; }
 .launcher-drawer { position: fixed; top: 0; left: 0; bottom: 0; z-index: 61;
-  display: flex; padding: 12px 0 12px 12px; }
-.launcher-drawer .launcher { height: 100%; max-width: calc(100vw - 64px); }
+  display: flex; flex-direction: column; padding: 12px 0 12px 12px; }
+.launcher-drawer .launcher { flex: 1; min-height: 0; max-width: calc(100vw - 64px); }
+/* The drawer's drag handle: a slim strip across the top of
+   the drawer, above the launcher card, carrying a centered
+   grip pill (light, shadowed — it sits over the dimmed
+   backdrop, not over the card). Only this strip starts a
+   drag (App's pointer handlers); touch-action: none keeps a
+   touch drag from scrolling instead. The dragged offset is a
+   transform on .launcher-drawer itself, applied inline by
+   App from the ui slice — no rule here sets it. */
+.launcher-drawer-handle { flex: none; height: 22px; margin-bottom: 8px; cursor: grab;
+  touch-action: none; display: flex; align-items: center; justify-content: center; }
+.launcher-drawer-handle::before { content: ""; width: 46px; height: 5px; border-radius: 999px;
+  background: rgba(255, 255, 255, .9); box-shadow: 0 1px 5px rgba(28, 35, 51, .45); }
+.launcher-drawer-handle:active { cursor: grabbing; }
 
 /* ------------------------------------------------ step 4 bodies
    The POC panels' own styling: sign-in block, editable grids,
@@ -213,3 +226,21 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
    PANEL_HEADER_ACTIONS is the only close affordance and every close
    goes through the guarded path. */
 .dv-default-tab-action { display: none; }
+
+/* Many-tab friendliness (Dec 23, 2026): with a lot of panels
+   open, a group's tab strip must stay usable — every tab
+   reachable, every title readable. Dockview's own rules
+   already keep tabs from shrinking (flex-shrink: 0) and give
+   the strip overflow: auto; these rules, scoped to this
+   template's surface, pin the rest down: the strip scrolls
+   horizontally only (a vertical scrollbar in a 35px header
+   helps no one), a tab never goes below a readable, tappable
+   minimum, and one long title caps out and ellipsizes instead
+   of eating the strip. Tabbed and docked groups share the
+   strip, and the rules are neutral-to-helpful for docked
+   groups (few tabs each) — nothing here is tabbed-only. The
+   binding completes the set: on activation it scrolls the
+   active tab into view (binding.tsx). */
+.panel-surface .dv-tabs-container { overflow-x: auto; overflow-y: hidden; }
+.panel-surface .dv-tab { min-width: 96px; max-width: 220px; overflow: hidden; }
+.panel-surface .dv-tab .dv-default-tab-content { overflow: hidden; text-overflow: ellipsis; }
