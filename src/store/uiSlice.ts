@@ -24,14 +24,21 @@ export interface UiState {
   /** Recent search texts, newest first, de-duplicated, capped. */
   recentSearches: string[];
   /** The viewport is at mobile width (≤ MOBILE_BREAKPOINT_PX,
-   * layoutSlice.ts): the host hides the launcher behind the
-   * placeholder/drawer and the effective layout mode is tabbed
+   * layoutSlice.ts): the effective layout mode is tabbed
    * (layoutSlice's effectiveLayoutMode). A measured fact about
    * the window, kept current by App's matchMedia listener —
    * session-only like everything in this slice, and it lives
    * here (not in the layout slice) precisely so redux-persist
    * never stores it: the persist whitelist is layout-only. */
   viewportMobile: boolean;
+  /** The launcher overlay drawer is open. The drawer is how the
+   * launcher appears whenever a panel is open (layoutSlice's
+   * launcherPlacement "toggle", at every width): the host's
+   * floating "☰ Panels" toggle opens it, and a launcher pick,
+   * a backdrop tap, Escape or the toggle again closes it (App
+   * owns those gestures). Session-only like the rest of this
+   * slice — a reload never restores an open drawer. */
+  launcherDrawerOpen: boolean;
 }
 
 const initialState: UiState = {
@@ -39,6 +46,7 @@ const initialState: UiState = {
   communicationBusinessId: null,
   recentSearches: [],
   viewportMobile: false,
+  launcherDrawerOpen: false,
 };
 
 const MAX_RECENT_SEARCHES = 6;
@@ -67,6 +75,9 @@ const uiSlice = createSlice({
     viewportMobileChanged(state, action: PayloadAction<boolean>) {
       state.viewportMobile = action.payload;
     },
+    launcherDrawerChanged(state, action: PayloadAction<boolean>) {
+      state.launcherDrawerOpen = action.payload;
+    },
   },
 });
 
@@ -76,6 +87,7 @@ export const {
   searchRemembered,
   recentSearchesCleared,
   viewportMobileChanged,
+  launcherDrawerChanged,
 } = uiSlice.actions;
 export default uiSlice.reducer;
 
@@ -91,3 +103,5 @@ export const selectCommunicationBusinessId = (state: UiRootState): number | null
   state.ui.communicationBusinessId;
 export const selectRecentSearches = (state: UiRootState): string[] => state.ui.recentSearches;
 export const selectViewportMobile = (state: UiRootState): boolean => state.ui.viewportMobile;
+export const selectLauncherDrawerOpen = (state: UiRootState): boolean =>
+  state.ui.launcherDrawerOpen;

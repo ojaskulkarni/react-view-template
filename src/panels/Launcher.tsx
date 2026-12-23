@@ -21,13 +21,14 @@
 //      Docked (step 4; the mode also governs panels opened after
 //      startup).
 //
-// Host placement (App.tsx): on desktop the launcher is the left
-// column. On mobile (≤900px) the host hides it behind a slim
-// placeholder bar and renders this same launcher in an overlay
-// drawer; the host's onNavigate prop then closes the drawer
-// after any pick here (a panel, an open-panel entry, a layout
-// action). The launcher itself neither knows nor cares which
-// placement it is in — it is always the navigation.
+// Host placement (App.tsx) is derived from the open-panel
+// count (layoutSlice's launcherPlacement), at every width: with
+// nothing open the launcher is the left column; with anything
+// open the host renders this same launcher in an overlay drawer
+// behind a floating toggle, and its onNavigate prop then closes
+// the drawer after any pick here (a panel, an open-panel entry,
+// a layout action). The launcher itself neither knows nor cares
+// which placement it is in — it is always the navigation.
 
 import { useEffect, type MutableRefObject, type ReactElement } from "react";
 import {
@@ -56,9 +57,10 @@ export interface LauncherProps {
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
   /** A navigation pick happened (a panel opened/focused, an
-   * open-panel entry focused, a layout action chosen). The
-   * mobile host passes this to close the launcher drawer after
-   * the pick; the desktop host omits it — the column stays. */
+   * open-panel entry focused, a layout action chosen). The host
+   * passes this when the launcher is in the overlay drawer, to
+   * close the drawer after the pick; in the column placement it
+   * omits it — the column stays. */
   onNavigate?: () => void;
 }
 

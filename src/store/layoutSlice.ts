@@ -51,16 +51,16 @@ export function registryPanel(panelId: string): ViewPanelDescriptor | undefined 
 export type LayoutMode = "tabbed" | "docked";
 
 /** The mobile shell breakpoint (px): at or under this viewport
- * width the host swaps the launcher column for the placeholder +
- * drawer (App.tsx) and the effective layout mode is tabbed (see
- * effectiveLayoutMode). ONE number, two consumers: App's
- * matchMedia listener measures the viewport against it and
- * dispatches the result into the ui slice, and shell.css's
- * mobile section is written against the same width. (The
- * pre-mobile shell stacked the launcher above the surface under
- * a 640px rule in shell.css; the drawer replaced that rule —
- * 900px is the breakpoint the mobile design settled on,
- * Dec 23, 2026.) */
+ * width the effective layout mode is tabbed (see
+ * effectiveLayoutMode). App's matchMedia listener measures the
+ * viewport against it and dispatches the result into the ui
+ * slice; the binding reads the result through
+ * selectEffectiveLayoutMode. (The launcher's placement is NOT
+ * width-driven — it derives from the open-panel count, see
+ * launcherPlacement below. The pre-mobile shell stacked the
+ * launcher above the surface under a 640px rule in shell.css;
+ * the overlay drawer replaced that rule — 900px is the
+ * breakpoint the mobile design settled on, Dec 23, 2026.) */
 export const MOBILE_BREAKPOINT_PX = 900;
 
 /** The mode the panels are actually presented in. On a mobile
@@ -76,6 +76,28 @@ export const MOBILE_BREAKPOINT_PX = 900;
  * panels when it changes. */
 export function effectiveLayoutMode(savedMode: LayoutMode, viewportMobile: boolean): LayoutMode {
   return viewportMobile ? "tabbed" : savedMode;
+}
+
+/** Where the launcher lives, derived from how many panels are
+ * open (Dec 23, 2026, later the same day): "column" — the
+ * launcher is the left column, as the shell always behaved;
+ * "toggle" — no column is rendered and the launcher is reached
+ * through the host's floating "☰ Panels" toggle, which opens it
+ * as an overlay drawer. The rule is a pure function of the open
+ * count, at EVERY width: with nothing open the user needs the
+ * launcher in front of them to open something, so it is the
+ * column; once anything is open the column would only eat the
+ * surface's width, so it steps aside behind the toggle, and it
+ * returns as the column when the last open panel closes. Note
+ * the consequence: STARTUP_CONFIG opens three panels, so a
+ * fresh launch starts in "toggle" — the launcher is one tap
+ * away, not on screen. Derived, never stored: the envelope's
+ * panel list is the only fact, read through
+ * selectLauncherPlacement. */
+export type LauncherPlacement = "column" | "toggle";
+
+export function launcherPlacement(openPanelCount: number): LauncherPlacement {
+  return openPanelCount > 0 ? "toggle" : "column";
 }
 
 /** Which panels open at first launch, and which is active. The
@@ -189,6 +211,11 @@ export const selectActivePanelId = (state: LayoutRootState): string =>
   state.layout.envelope.activePanelId || "";
 export const selectArrangementRequest = (state: LayoutRootState) => state.layout.arrangementRequest;
 export const selectLayoutMode = (state: LayoutRootState): LayoutMode => state.layout.layoutMode;
+/** The launcher's placement (launcherPlacement over the
+ * envelope's open-panel count): what the host renders — the
+ * launcher column, or the floating toggle + overlay drawer. */
+export const selectLauncherPlacement = (state: LayoutRootState): LauncherPlacement =>
+  launcherPlacement(state.layout.envelope.panels.length);
 
 /** Cross-slice root shape for the effective-mode selector: the
  * saved mode from this slice, the viewport fact from the ui

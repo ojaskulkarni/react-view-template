@@ -92,3 +92,20 @@ Go mobile (DevTools device toolbar, or narrow the window to ≤900px):
       record panel, sign out — all through the drawer; sign in
       as the contact user on mobile: the no-access state shows,
       and the placeholder/drawer still lets you sign back out.
+
+## Addendum (Dec 23, 2026, later) — placeholder bar superseded
+
+The launcher-visibility change (see `DELIVERY-launcher.md`)
+supersedes the placeholder-bar parts of this note: the 52px
+`.launcher-placeholder` bar no longer exists, on mobile or
+anywhere else. The launcher's placement is now derived from the
+open-panel count at every width — column when nothing is open,
+a floating "☰ Panels" toggle + the same overlay drawer when
+anything is open. The mobile facts in this note still stand:
+`MOBILE_BREAKPOINT_PX = 900`, the tabbed presentation override
+(saved mode untouched, never persisted over), the session-only
+`viewportMobile` flag, and the binding's effective-mode rebuilds.
+Where the checklist above says "placeholder bar," read "floating
+toggle"; where it says the drawer/placeholder vanish on widening,
+note the toggle and drawer now behave the same at desktop width
+too — only the tabbed override is mobile-only.

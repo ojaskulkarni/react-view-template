@@ -56,22 +56,24 @@
 .rvt-header-actions button:hover { background: var(--ui-hover-bg); }
 .rvt-header-actions button:disabled { opacity: .4; cursor: default; }
 
-/* Mobile shell (≤900px — MOBILE_BREAKPOINT_PX in
-   store/layoutSlice.ts): the host (App.tsx) swaps the launcher
-   column for the placeholder bar and renders the launcher
-   itself in an overlay drawer over the surface, so the surface
-   keeps the full width. These classes only ever render at
-   mobile width — the host gates them on the same breakpoint —
-   so they need no media query of their own. (They replace the
-   pre-mobile rule that stacked the launcher above the surface
-   at 640px: stacking ate the phone's height; the drawer does
-   not touch the surface's.) */
-.launcher-placeholder { flex: none; width: 52px; display: flex; }
-.launcher-placeholder button { flex: 1; display: flex; flex-direction: column; align-items: center;
-  gap: 6px; padding: 12px 4px; border: 1px solid var(--line); background: #fff; color: var(--ink);
-  border-radius: 14px; box-shadow: var(--card-shadow); cursor: pointer; font: inherit; font-size: 12px; }
-.launcher-placeholder button:hover { background: var(--ui-hover-bg); }
-.launcher-placeholder button > span:first-child { font-size: 18px; line-height: 1; }
+/* Launcher toggle + drawer (App.tsx): whenever a panel is
+   open, the host renders no launcher column — the placement is
+   derived from the open-panel count (store/layoutSlice.ts's
+   launcherPlacement), at EVERY width, so these classes need no
+   media query. The toggle is a small pill fixed over the
+   surface's lower-left corner: it overlays the content and
+   reserves no layout space (it replaced the 52px placeholder
+   bar the mobile shell first shipped — a bar still ate width).
+   The drawer is the launcher itself in a fixed overlay at the
+   left, over a dimmed backdrop; the launcher inside keeps its
+   232px column, capped so a sliver of backdrop stays tappable
+   on a narrow phone. */
+.launcher-toggle { position: fixed; left: 24px; bottom: 24px; z-index: 50;
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; min-height: 42px;
+  border: 1px solid var(--line); background: #fff; color: var(--ink);
+  border-radius: 999px; box-shadow: var(--card-shadow); cursor: pointer; font: inherit; }
+.launcher-toggle:hover { background: var(--ui-hover-bg); }
+.launcher-toggle > span:first-child { font-size: 16px; line-height: 1; }
 .launcher-backdrop { position: fixed; inset: 0; background: rgba(28, 35, 51, .38); z-index: 60; }
 .launcher-drawer { position: fixed; top: 0; left: 0; bottom: 0; z-index: 61;
   display: flex; padding: 12px 0 12px 12px; }
