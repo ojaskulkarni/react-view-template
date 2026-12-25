@@ -21,6 +21,8 @@
 // NEW file (Dec 24, 2026).
 
 import type { ChartSegment } from "./charts";
+import { isNumericType } from "./entity-mapping";
+import type { SchemaField } from "./entity-schema";
 
 export type ChartRow = Record<string, unknown>;
 
@@ -39,6 +41,43 @@ export interface MonthlyChartSpec {
    * adjustment = the ledger amount for the month). */
   valueFields: readonly string[];
   title: string;
+}
+
+export interface ChartValueFieldOption {
+  value: string;
+  label: string;
+  valueFields: readonly string[];
+}
+
+/** Persisted value used when a panel keeps its chart's original
+ * aggregation (for example Ledger Amount = Forecast + Adjustment). */
+export const DEFAULT_CHART_VALUE_FIELD = "__chart_default__";
+
+function displayFieldName(name: string): string {
+  return name.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+/** Build the value-field picker from the entity's schema. The
+ * original named metric stays available as the default, while
+ * numeric fields discovered in the schema become selectable. */
+export function chartValueFieldOptions(
+  spec: MonthlyChartSpec,
+  fields: readonly SchemaField[],
+): ChartValueFieldOption[] {
+  const defaultLabel = spec.valueFields.length > 1
+    ? "Amount (Forecast + Adjustment)"
+    : displayFieldName(spec.valueFields[0] ?? "Amount");
+  const options: ChartValueFieldOption[] = [{
+    value: DEFAULT_CHART_VALUE_FIELD,
+    label: defaultLabel,
+    valueFields: spec.valueFields,
+  }];
+  for (const field of fields) {
+    if (!isNumericType(field.type)) continue;
+    if (spec.valueFields.length === 1 && field.name === spec.valueFields[0]) continue;
+    options.push({ value: field.name, label: displayFieldName(field.name), valueFields: [field.name] });
+  }
+  return options;
 }
 
 /** The Ledger Chart: entry amounts (forecast + adjustment) by

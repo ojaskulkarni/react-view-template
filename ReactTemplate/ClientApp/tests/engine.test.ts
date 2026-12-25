@@ -55,6 +55,7 @@ import {
   sessionAreaResized,
   sessionRestoreGeometry,
   dedupeViewPanels,
+  resolveDockedPanelReference,
   viewPanelAction,
   viewPanelForForm,
   viewPanelForRecord,
@@ -1171,6 +1172,37 @@ describe("docked view — four panels at the same time", () => {
     const dockedAfter = buildDocked(four);
     expect(dockedAfter).toEqual(dockedBefore);
     expect(dockedAfter).toEqual(expected);
+  });
+});
+
+describe("floating utility panel placement reference", () => {
+  test("when Ask is active, new ordinary panels target the last docked panel", () => {
+    expect(resolveDockedPanelReference("view-ask", [
+      { id: "view-ask", floating: true },
+      { id: "view-ledger-chart" },
+      { id: "mvc-contact-edit-7" },
+    ], "mvc-contact-edit-7")).toBe("mvc-contact-edit-7");
+  });
+
+  test("a live docked active panel beats a stale remembered panel", () => {
+    expect(resolveDockedPanelReference("view-ledger-chart", [
+      { id: "view-ask", floating: true },
+      { id: "view-ledger-chart" },
+      { id: "mvc-contact-edit-7" },
+    ], "mvc-contact-edit-7")).toBe("view-ledger-chart");
+  });
+
+  test("a closed remembered panel falls back to the last remaining docked panel", () => {
+    expect(resolveDockedPanelReference("view-ask", [
+      { id: "view-ask", floating: true },
+      { id: "view-ledger-chart" },
+    ], "mvc-contact-edit-7")).toBe("view-ledger-chart");
+  });
+
+  test("Ask has no placement parent when no docked workspace panel exists", () => {
+    expect(resolveDockedPanelReference("view-ask", [
+      { id: "view-ask", floating: true },
+    ], null)).toBeNull();
   });
 });
 

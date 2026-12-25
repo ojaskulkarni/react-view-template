@@ -79,7 +79,7 @@ let askContextPanelId: string | null = null;
  * a floating window, so its own activation must not replace the
  * user's working panel as the target for contextual requests. */
 export function activeAskContextPanelId(): string | null {
-  return askContextPanelId;
+  return facadeRef.current?.lastDockedPanelId?.() ?? askContextPanelId;
 }
 
 /** Open (or focus) the floating Ask panel — the floating Ask
@@ -87,7 +87,8 @@ export function activeAskContextPanelId(): string | null {
  * clicking the button with Ask already open focuses it. */
 export function openAskPanel(): void {
   const active = facadeRef.current?.activePanelId?.();
-  if (active && active !== ASK_PANEL_DESCRIPTOR.id) askContextPanelId = active;
+  askContextPanelId = facadeRef.current?.lastDockedPanelId?.() ??
+    (active && active !== ASK_PANEL_DESCRIPTOR.id ? active : askContextPanelId);
   open(ASK_PANEL_DESCRIPTOR);
 }
 

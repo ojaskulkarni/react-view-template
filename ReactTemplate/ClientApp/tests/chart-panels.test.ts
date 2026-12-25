@@ -13,6 +13,8 @@ import { describe, expect, test } from "bun:test";
 import {
   EXPENSE_CHART_SPEC,
   LEDGER_CHART_SPEC,
+  chartValueFieldOptions,
+  DEFAULT_CHART_VALUE_FIELD,
   filterChartRows,
   monthKeyOf,
   monthlySumSegments,
@@ -60,9 +62,38 @@ describe("monthlySumSegments — Ledger Chart", () => {
     ]);
   });
 
+  test("a selected schema field replaces the default amount aggregation", () => {
+    expect(monthlySumSegments(rows, { ...LEDGER_CHART_SPEC, valueFields: ["forecast"] })).toEqual([
+      { label: "2026-11", value: 200 },
+      { label: "2026-12", value: 150 },
+      { label: "2027-01", value: 10 },
+    ]);
+  });
+
   test("rows with no usable date are skipped, never bucketed", () => {
     const total = monthlySumSegments(rows, LEDGER_CHART_SPEC).reduce((s, x) => s + x.value, 0);
     expect(total).toBe(330);
+  });
+});
+
+describe("chart value-field options", () => {
+  test("keeps the default metric and discovers numeric schema fields dynamically", () => {
+    const options = chartValueFieldOptions(LEDGER_CHART_SPEC, [
+      { name: "forecast", type: "numeric", required: true },
+      { name: "adjustment", type: "numeric", required: true },
+      { name: "sort_order", type: "integer", required: true },
+      { name: "status", type: "text", required: true },
+    ]);
+    expect(options).toEqual([
+      {
+        value: DEFAULT_CHART_VALUE_FIELD,
+        label: "Amount (Forecast + Adjustment)",
+        valueFields: ["forecast", "adjustment"],
+      },
+      { value: "forecast", label: "Forecast", valueFields: ["forecast"] },
+      { value: "adjustment", label: "Adjustment", valueFields: ["adjustment"] },
+      { value: "sort_order", label: "Sort Order", valueFields: ["sort_order"] },
+    ]);
   });
 });
 

@@ -66,6 +66,8 @@ import { entityByKey, getEntitySchema } from "./entity-schema";
 import { buildDataRequest } from "./direct-entity-core";
 import {
   CHART_PANEL_SPECS,
+  chartValueFieldOptions,
+  DEFAULT_CHART_VALUE_FIELD,
   filterChartRows,
   filterRowsByMonth,
   monthlySumSegments,
@@ -170,13 +172,23 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
     () => applyQueryConditions(filterChartRows(rows, filterText), conditions),
     [rows, filterText, conditions],
   );
+  const valueFieldOptions = useMemo(
+    () => spec && entity ? chartValueFieldOptions(spec, entity.fields) : [],
+    [spec, entity],
+  );
+  const requestedValueField = settings.chartField || DEFAULT_CHART_VALUE_FIELD;
+  const selectedValueField = valueFieldOptions.find((option) => option.value === requestedValueField) ?? valueFieldOptions[0];
+  const chartSpec = useMemo(
+    () => spec && selectedValueField ? { ...spec, valueFields: selectedValueField.valueFields } : spec,
+    [spec, selectedValueField],
+  );
   const segments = useMemo(
-    () => (spec ? monthlySumSegments(filteredRows, spec) : []),
-    [spec, filteredRows],
+    () => (chartSpec ? monthlySumSegments(filteredRows, chartSpec) : []),
+    [chartSpec, filteredRows],
   );
   const listRows = useMemo(
-    () => (spec ? filterRowsByMonth(filteredRows, spec, monthFilter) : filteredRows),
-    [spec, filteredRows, monthFilter],
+    () => (chartSpec ? filterRowsByMonth(filteredRows, chartSpec, monthFilter) : filteredRows),
+    [chartSpec, filteredRows, monthFilter],
   );
   const queryApplied = filterText.trim() !== "" || queryConditionsApplied(conditions);
   const chartType = resolveChartType({ chartType: chartTypeChoice }, [...CHART_TYPES]);
@@ -243,18 +255,35 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
           </button>
         </div>
         {view === "chart" && (
-          <select
-            className="form-select form-select-sm w-auto"
-            aria-label="Chart type"
-            value={chartType}
-            onChange={(e) => patchSettings({ chartType: e.target.value })}
-          >
-            {CHART_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+          <>
+            <select
+              className="form-select form-select-sm w-auto"
+              aria-label="Chart type"
+              value={chartType}
+              onChange={(e) => patchSettings({ chartType: e.target.value })}
+            >
+              {CHART_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <label className="d-inline-flex align-items-center gap-1">
+              <span className="sub">Value</span>
+              <select
+                className="form-select form-select-sm w-auto"
+                aria-label={`${spec.title} value field`}
+                value={selectedValueField?.value ?? DEFAULT_CHART_VALUE_FIELD}
+                onChange={(e) => patchSettings({
+                  chartField: e.target.value === DEFAULT_CHART_VALUE_FIELD ? "" : e.target.value,
+                })}
+              >
+                {valueFieldOptions.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+          </>
         )}
         <input
           type="text"

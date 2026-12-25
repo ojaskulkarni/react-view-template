@@ -95,6 +95,7 @@ import {
   nextMaximizeCorrection,
   panelIdsForCloseAll,
   panelAddPlacement,
+  resolveDockedPanelReference,
   panelIdsForCloseDocked,
   panelIdsForCloseOthers,
   panelHeaderBackApplies,
@@ -356,6 +357,7 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   const runtimeRef = useRef<BindingRuntime | null>(null);
   const descriptorsRef = useRef<Map<string, ViewPanelDescriptor>>(new Map());
   const activeRef = useRef<string | null>(null);
+  const lastDockedPanelRef = useRef<string | null>(null);
   const zOrderRef = useRef<string[]>([]);
   const lastDispatchedRef = useRef<string>("");
   const sessionRef = useRef<FloatingMaximizeSession | null>(null);
@@ -664,13 +666,31 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
       // (the Dashboard's workspace-window arrangement, Dec 24,
       // 2026). Focus-or-create was already decided above — an
       // existing panel never reaches this code.
-      const activeId = api.activePanel?.id;
+      const activeId = api.activePanel?.id ?? null;
+      const panelRefs = api.panels.map((p) => ({ id: p.id, floating: floatingOf(p) }));
+      const dockedReferenceId = resolveDockedPanelReference(
+        activeId,
+        panelRefs,
+        lastDockedPanelRef.current,
+      );
+      if (dockedReferenceId) lastDockedPanelRef.current = dockedReferenceId;
+      const activeIsFloating = activeId ? floatingOf({ id: activeId }) : false;
+      const placementReferenceId = activeIsFloating
+        ? dockedReferenceId
+        : activeId ?? dockedReferenceId;
+      // Ask is a floating utility window. When it has focus, make
+      // an ordinary panel open against the last docked workspace
+      // panel so Dockview never adds that panel as an Ask tab.
+      if (!descriptor.floating && activeIsFloating && dockedReferenceId) {
+        api.getPanel(dockedReferenceId)?.api.setActive();
+      }
+      const isolateWithoutWorkspace = !descriptor.floating && activeIsFloating && !dockedReferenceId;
       // A FLOATING descriptor (the Ask panel) floats in EVERY
       // layout mode — the mode's placement rules do not apply
       // to it (Dec 24, 2026).
-      const placement = descriptor.floating
+      const placement = descriptor.floating || isolateWithoutWorkspace
         ? { floating: true as const }
-        : panelAddPlacement(layoutModeRef.current, activeId, descriptor.id);
+        : panelAddPlacement(layoutModeRef.current, placementReferenceId, descriptor.id);
       api.addPanel({
         id: descriptor.id,
         component: PANEL_ENGINE.contentComponent,
@@ -678,8 +698,8 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
         params: { descriptor } satisfies ViewPanelParams,
         ...(placement.position
           ? { position: placement.position }
-          : placement.floating && activeId && activeId !== descriptor.id
-            ? { position: { direction: "right" as const, referencePanel: activeId } }
+          : placement.floating && placementReferenceId && placementReferenceId !== descriptor.id
+            ? { position: { direction: "right" as const, referencePanel: placementReferenceId } }
             : {}),
       });
       if (placement.floating) floatPanelGroup(api, descriptor.id);
@@ -759,6 +779,10 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
         return targets.filter((id) => closePanel(id));
       },
       activePanelId: () => activeRef.current ?? api.activePanel?.id ?? null,
+      lastDockedPanelId: () => {
+        const panels = api.panels.map((p) => ({ id: p.id, floating: floatingOf(p) }));
+        return resolveDockedPanelReference(null, panels, lastDockedPanelRef.current);
+      },
       cascade: () => {
         const area = measureArea();
         if (!area) return;
@@ -824,8 +848,14 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     const floatingCount =
       slot ?? api.groups.filter((g) => g.api.location.type === "floating").length;
     const offset = 28 + (floatingCount % 6) * 30;
-    const requested = { x: offset, y: offset, width: 760, height: 500 };
     const area = measureArea();
+    // Ask is a compact work companion, opened in the lower-right
+    // corner over the workspace. Dockview still lets users move,
+    // resize, and maximize it; other overlay windows keep the
+    // established cascade geometry.
+    const requested = panelId === "view-ask" && area
+      ? { x: area.width - 532, y: area.height - 392, width: 520, height: 380 }
+      : { x: offset, y: offset, width: 760, height: 500 };
     const geometry = area
       ? fitFloatingGeometry(requested, { width: area.width, height: area.height })
       : requested;
@@ -914,6 +944,11 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     });
     const active = envelopeRef.current.activePanelId;
     if (active && built.some((d) => d.id === active)) api.getPanel(active)?.api.setActive();
+    lastDockedPanelRef.current = resolveDockedPanelReference(
+      active,
+      built.map((d) => ({ id: d.id, floating: d.floating === true })),
+      null,
+    );
     zOrderRef.current = built.map((d) => d.id);
     builtModeRef.current = layoutModeRef.current;
   };
@@ -939,6 +974,11 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
           target.activePanelId,
         );
         activeRef.current = target.activePanelId || null;
+        lastDockedPanelRef.current = resolveDockedPanelReference(
+          target.activePanelId,
+          target.panels.map((d) => ({ id: d.id, floating: d.floating === true })),
+          null,
+        );
         // A restored arrangement stands as built in the SAVED
         // mode (the mode its layout was saved under); if the
         // effective mode differs — the app loaded at mobile
@@ -1028,6 +1068,7 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     api.onDidActivePanelChange((e) => {
       activeRef.current = e.panel?.id ?? null;
       if (e.panel) {
+        if (!floatingOf(e.panel)) lastDockedPanelRef.current = e.panel.id;
         zOrderRef.current = bringPanelToFront(zOrderRef.current, e.panel.id);
         scrollActiveTabIntoView(e.panel);
       }

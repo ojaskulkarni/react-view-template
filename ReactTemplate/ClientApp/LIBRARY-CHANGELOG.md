@@ -9,6 +9,7 @@ change: what changed, and which versions work together.
 
 | Library | Manifest | Host requirements |
 |---|---|---|
+| 0.7.3 | v1 | Same host requirements as 0.7.2; no manifest or deployment setting changes |
 | 0.7.2 | v1 | Same host requirements as 0.7.1; no manifest or deployment setting changes |
 | 0.7.1 | v1 | Same host requirements as 0.7.0; no manifest or deployment setting changes |
 | 0.7.0 | v1 | .NET 8 host (`net8.0`); Microsoft.Extensions.AI 10.3.0 (+ Microsoft.Extensions.AI.OpenAI 10.3.0 for an OpenAI-compatible provider); React shell with dockview ^8, Redux Toolkit ^2, React ^19; a `/Panels/Manifest` endpoint and an agent contract endpoint in the host |
@@ -27,6 +28,13 @@ Rules:
   behavior switches.
 
 ## Changelog
+
+### 0.7.3 — Dec 25, 2026 (Ask window and chart value fields)
+
+- Kept Ask in its own resizable floating window and routed new workspace panels to the most recently active docked panel, so Ask cannot become their parent.
+- Prefers the active MVC edit form as Ask context and recognizes record-first updates such as changing a named contact's phone number; confirmation-gated saves remain unchanged.
+- Added a schema-driven numeric value-field selector to chart panels while retaining each chart's original aggregate and schema-backed query filters.
+- Kept the manifest at v1. No configuration migration is required.
 
 ### 0.7.2 — Dec 25, 2026 (panel interaction + Ask routing)
 

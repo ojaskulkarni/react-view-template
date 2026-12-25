@@ -118,6 +118,10 @@ export interface PanelEngineFacade {
   closeAllDockedPanels: () => string[];
   /** The active panel's id, from the engine's active-panel event. */
   activePanelId: () => string | null;
+  /** The most recently active non-floating panel. Floating Ask
+   * must not become the placement parent or context target for
+   * ordinary panels opened while Ask has focus. */
+  lastDockedPanelId?: () => string | null;
   /** Cascade the floating groups: staggered offsets, restored sizes. */
   cascade: () => void;
   /** The engine's arrangement as a versioned envelope (JSON-safe). */
@@ -247,6 +251,20 @@ export function panelAddPlacement(
   if (mode === "docked") return { position: { direction: "right", referencePanel: activePanelId } };
   if (mode === "stacked") return { position: { direction: "below", referencePanel: activePanelId } };
   return {};
+}
+
+/** Choose the main workspace reference when the active panel is a
+ * floating utility such as Ask. Existing docked panels remain the
+ * target; the remembered panel wins when it is still present. */
+export function resolveDockedPanelReference(
+  activePanelId: string | null | undefined,
+  panels: readonly { id: string; floating?: boolean }[],
+  lastDockedPanelId?: string | null,
+): string | null {
+  const dockedIds = panels.filter((panel) => !panel.floating).map((panel) => panel.id);
+  if (activePanelId && dockedIds.includes(activePanelId)) return activePanelId;
+  if (lastDockedPanelId && dockedIds.includes(lastDockedPanelId)) return lastDockedPanelId;
+  return dockedIds.at(-1) ?? null;
 }
 
 /** De-duplicate a view-panel list by panel id (first wins — the

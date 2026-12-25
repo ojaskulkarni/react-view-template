@@ -10,7 +10,7 @@
 
 /** The PanelHost library version (LIBRARY.md carries the
  * boundary and the inclusion/upgrade procedures). */
-export const PANELHOST_LIBRARY_VERSION = "0.7.2";
+export const PANELHOST_LIBRARY_VERSION = "0.7.3";
 //
 // Contents:
 //   - the Ask SETTINGS shape + defaults (the gate is a setting

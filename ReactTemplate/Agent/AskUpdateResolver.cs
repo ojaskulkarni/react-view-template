@@ -128,6 +128,30 @@ public sealed partial class AskUpdateResolver(AgentDispatcher dispatcher)
             }
         }
 
+        // ---- natural record-first form: "update Elena Brooks's
+        // phone number to 111". The model can vary its directive
+        // plan; this deterministic path ensures the open MVC form
+        // gets the value even when Ask is a separate floating panel.
+        var recordFirst = RecordFirstRegex().Match(text);
+        if (recordFirst.Success)
+        {
+            var subject = recordFirst.Groups["subject"].Value;
+            var value = Unquote(recordFirst.Groups["value"].Value);
+            var targets = ParseRecordFirstTargets(subject);
+            if (targets.Count > 0)
+            {
+                var names = targets.Select(t => t.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (names.Count == 1)
+                {
+                    var candidates = targets
+                        .Select(t => (t.Entity, t.Field))
+                        .DistinctBy(t => (t.Entity.Key, t.Field.Name))
+                        .ToList();
+                    return ResolveNamedRecord(names[0], value, candidates, panels);
+                }
+            }
+        }
+
         // ---- "… to/for/on <name>": the named record is the target.
         var toName = ToNameRegex().Match(text);
         if (toName.Success)
@@ -141,53 +165,11 @@ public sealed partial class AskUpdateResolver(AgentDispatcher dispatcher)
             if (candidates.Count == 0) return new NotClaimed();
             if (name.Length == 0) return new NotClaimed();
 
-            // Open panels first (the spec's order): an edit
-            // panel whose title IS the record's name.
-            var contextHits = panels
-                .Where(p => IsEditPanel(p) && p.RecordId is not null &&
-                            p.EntityKey is not null &&
-                            candidates.Any(e => string.Equals(e.Key, p.EntityKey, StringComparison.OrdinalIgnoreCase)) &&
-                            string.Equals((p.Title ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (contextHits.Count == 1)
-            {
-                var entity = AgentContract.FindEntity(contextHits[0].EntityKey!)!;
-                return PlanFromContext(entity, FindField(entity, fieldToken)!, value, contextHits[0].RecordId!.Value);
-            }
-            if (contextHits.Count > 1)
-            {
-                return new Clarify(
-                    $"\"{name}\" is open in more than one edit panel. Focus the one you mean and ask again — I'll update the record in that panel.");
-            }
-
-            // Then the records themselves, through search.
-            var matches = new List<(AgentEntity Entity, int Id, JsonElement Record)>();
-            foreach (var entity in candidates)
-            {
-                var records = SearchRecords(entity, name);
-                var exact = records.Where(r => string.Equals(DisplayName(r.Record), name, StringComparison.OrdinalIgnoreCase)).ToList();
-                var pool = exact.Count > 0
-                    ? exact
-                    : records.Where(r => (DisplayName(r.Record) ?? "").Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
-                matches.AddRange(pool.Select(r => (entity, r.Id, r.Record)));
-            }
-            var distinct = matches
-                .GroupBy(m => (m.Entity.Key, m.Id))
-                .Select(g => g.First())
-                .ToList();
-            if (distinct.Count == 0)
-            {
-                return new Clarify(
-                    $"I couldn't find a record named \"{name}\" to update. Name the record as it appears in its list, or open its edit panel and ask again — I won't create a new record for an update.");
-            }
-            if (distinct.Count > 1)
-            {
-                var list = string.Join("; ", distinct.Select(m => $"{DisplayName(m.Record)} ({Distinguisher(m.Entity, m.Record, m.Id)})"));
-                return new Clarify(
-                    $"\"{name}\" matches more than one record: {list}. Open the right one's edit panel and ask again — I'll update the record in that panel.");
-            }
-            var match = distinct[0];
-            return PlanFromRecord(match.Entity, FindField(match.Entity, fieldToken)!, value, match.Record);
+            return ResolveNamedRecord(
+                name,
+                value,
+                candidates.Select(e => (Entity: e, Field: FindField(e, fieldToken)!)).ToList(),
+                panels);
         }
 
         // ---- bare "<field> <value>": the ACTIVE edit panel is the target.
@@ -216,6 +198,96 @@ public sealed partial class AskUpdateResolver(AgentDispatcher dispatcher)
     }
 
     // ------------------------------------------------------------ plans
+
+    private sealed record RecordFirstTarget(AgentEntity Entity, AgentField Field, string Name);
+
+    private static List<RecordFirstTarget> ParseRecordFirstTargets(string subject)
+    {
+        var targets = new List<RecordFirstTarget>();
+        var trimmed = subject.Trim();
+        foreach (var entity in AgentContract.Entities)
+        foreach (var field in entity.Fields.Where(f => f.Writable))
+        foreach (var alias in FieldAliases(field).Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(a => a.Length))
+        {
+            if (!trimmed.EndsWith(alias, StringComparison.OrdinalIgnoreCase)) continue;
+            var fieldStart = trimmed.Length - alias.Length;
+            if (fieldStart <= 0 || !char.IsWhiteSpace(trimmed[fieldStart - 1])) continue;
+            var name = trimmed[..fieldStart].Trim();
+            if (name.EndsWith("'s", StringComparison.OrdinalIgnoreCase) || name.EndsWith("’s", StringComparison.OrdinalIgnoreCase))
+                name = name[..^2].TrimEnd();
+            else if (name.EndsWith("'", StringComparison.Ordinal) || name.EndsWith("’", StringComparison.Ordinal))
+                name = name[..^1].TrimEnd();
+            if (name.Length > 0) targets.Add(new RecordFirstTarget(entity, field, name));
+        }
+        return targets;
+    }
+
+    private static IEnumerable<string> FieldAliases(AgentField field)
+    {
+        yield return field.Name;
+        yield return field.Label;
+        if (string.Equals(field.Name, "phone", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(field.Label, "phone", StringComparison.OrdinalIgnoreCase))
+            yield return "phone number";
+        if (string.Equals(field.Name, "email", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(field.Label, "email", StringComparison.OrdinalIgnoreCase))
+            yield return "email address";
+    }
+
+    private Outcome ResolveNamedRecord(
+        string name,
+        string value,
+        IReadOnlyList<(AgentEntity Entity, AgentField Field)> candidates,
+        IReadOnlyList<AskPanelContext> panels)
+    {
+        // Prefer the already-open edit form with the matching
+        // record title. It remains the single write target even
+        // when Ask is active in its separate floating window.
+        var contextHits = panels
+            .Where(p => IsEditPanel(p) && p.RecordId is not null && p.EntityKey is not null &&
+                        candidates.Any(c => string.Equals(c.Entity.Key, p.EntityKey, StringComparison.OrdinalIgnoreCase)) &&
+                        string.Equals((p.Title ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (contextHits.Count == 1)
+        {
+            var panel = contextHits[0];
+            var candidate = candidates.First(c => string.Equals(c.Entity.Key, panel.EntityKey, StringComparison.OrdinalIgnoreCase));
+            return PlanFromContext(candidate.Entity, candidate.Field, value, panel.RecordId!.Value);
+        }
+        if (contextHits.Count > 1)
+        {
+            return new Clarify(
+                $"\"{name}\" is open in more than one edit panel. Focus the one you mean and ask again — I'll update the record in that panel.");
+        }
+
+        var matches = new List<(AgentEntity Entity, AgentField Field, int Id, JsonElement Record)>();
+        foreach (var candidate in candidates)
+        {
+            var records = SearchRecords(candidate.Entity, name);
+            var exact = records.Where(r => string.Equals(DisplayName(r.Record), name, StringComparison.OrdinalIgnoreCase)).ToList();
+            var pool = exact.Count > 0
+                ? exact
+                : records.Where(r => (DisplayName(r.Record) ?? "").Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
+            matches.AddRange(pool.Select(r => (candidate.Entity, candidate.Field, r.Id, r.Record)));
+        }
+        var distinct = matches
+            .GroupBy(m => (m.Entity.Key, m.Field.Name, m.Id))
+            .Select(g => g.First())
+            .ToList();
+        if (distinct.Count == 0)
+        {
+            return new Clarify(
+                $"I couldn't find a record named \"{name}\" to update. Name the record as it appears in its list, or open its edit panel and ask again — I won't create a new record for an update.");
+        }
+        if (distinct.Count > 1)
+        {
+            var list = string.Join("; ", distinct.Select(m => $"{DisplayName(m.Record)} ({Distinguisher(m.Entity, m.Record, m.Id)})"));
+            return new Clarify(
+                $"\"{name}\" matches more than one record: {list}. Open the right one's edit panel and ask again — I'll update the record in that panel.");
+        }
+        var match = distinct[0];
+        return PlanFromRecord(match.Entity, match.Field, value, match.Record);
+    }
 
     private Outcome PlanFromContext(AgentEntity entity, AgentField field, string value, int recordId)
     {
@@ -356,6 +428,11 @@ public sealed partial class AskUpdateResolver(AgentDispatcher dispatcher)
         @"^(?:add|set|update|change)\s+(?<field>[a-zA-Z]+)\s+(?<value>""[^""]+""|.+?)\s+(?:to|for|on)\s+(?<name>.+?)\s*\.?$",
         RegexOptions.IgnoreCase)]
     private static partial Regex ToNameRegex();
+
+    [GeneratedRegex(
+        @"^(?:set|update|change)\s+(?<subject>.+?)\s+(?:to|as|=)\s+(?<value>.+?)\s*\.?$",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex RecordFirstRegex();
 
     [GeneratedRegex(
         @"^(?:add|set|update|change)\s+(?<field>[a-zA-Z]+)\s+(?<value>""[^""]+""|.+)\s*\.?$",

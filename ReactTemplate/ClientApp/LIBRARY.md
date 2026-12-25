@@ -1,7 +1,7 @@
 # PanelHost Library — boundary, inclusion, upgrade
 
-**Library version: 0.7.2** (Dec 25, 2026 — panel interaction, chart
-filter visibility, and Ask chart routing). The version constant also lives in code:
+**Library version: 0.7.3** (Dec 25, 2026 — Ask window isolation, MVC form
+targeting, and schema-driven chart values). The version constant also lives in code:
 `PANELHOST_LIBRARY_VERSION` in `src/agent/ask-core.ts`.
 
 ## Repository layout (Dec 24, 2026 — the ClientApp restructure)
