@@ -9,6 +9,7 @@ change: what changed, and which versions work together.
 
 | Library | Manifest | Host requirements |
 |---|---|---|
+| 0.7.1 | v1 | Same as 0.7.0 — no new host requirements (client-only hook-order fix and test scripts) |
 | 0.7.0 | v1 | Same as 0.6.0 — no new host requirements (client-only round; the saved panel settings ride the existing persisted layout slice — payloads saved by older builds rehydrate safely, the settings map defaulting to empty) |
 | 0.6.0 | v1 | Same as 0.5.1 — no new host requirements (client-only round; Bootstrap 5 was already a client dependency and its CSS already the base layer — 0.6.0 also loads its JS bundle in the client entry) |
 | 0.5.1 | v1 | Same as 0.5.0 — no new host requirements (persisted-layout compatibility fix, client-only) |
@@ -31,6 +32,17 @@ Rules:
   behavior switches.
 
 ## Changelog
+
+### 0.7.1 — Dec 25, 2026 (direct-entity hook-order fix)
+
+- Moved the direct-entity filtered-row memo before the component's
+  invalid-entity early return. React hooks now run in the same order
+  for valid and invalid descriptors; lint passes without hook errors.
+- Added `npm test` and `npm run test:coverage` scripts that run Bun
+  with explicit four-worker parallel execution. The default worker
+  mode had cross-file shared-log test failures.
+- Client-only patch: no manifest, server, host, or persistence changes.
+  Existing hosts need no migration.
 
 ### 0.7.0 — Dec 25, 2026 (Dashboard query option + saved panel settings + Back on the panel)
 

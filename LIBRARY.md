@@ -1,6 +1,7 @@
 # PanelHost Library — boundary, inclusion, upgrade
 
-**Library version: 0.7.0** (Dec 25, 2026 — the Dashboard
+**Library version: 0.7.1** (Dec 25, 2026 — a hook-order bug
+in the direct-entity panel was fixed; 0.7.0 was the Dashboard
 Template's toolbar query option and saved panel settings,
 integrated as the standard for the chart, entity, and related
 panels, and Back moved onto the panel in every mode;
@@ -548,8 +549,9 @@ browser at the visitor's own machine.
    seam changes into it.
 3. Apply any configuration additions to `appsettings.json` (new
    keys ship with defaults that preserve current behavior).
-4. Run the full suite (`bun test`), `npm run build`, `oxlint`,
-   `dotnet build`, and the delivery note's curl checks.
+4. Run the full suite (`npm test`), coverage (`npm run test:coverage`),
+   `npm run build`, `npm run lint`, `dotnet build`, and the delivery
+   note's curl checks.
 5. Update the version constant and this file's version line.
 6. For the production (in-MVC) deployment, rebuild the shell
    and re-copy `dist/` into `wwwroot/` as part of the same

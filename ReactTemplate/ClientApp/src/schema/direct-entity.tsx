@@ -138,6 +138,10 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
   const filterText = settings.filterText;
   const conditions: QueryCondition[] = settings.conditions;
   const [queryOpen, setQueryOpen] = useState(false);
+  const filteredRows = useMemo(
+    () => applyPanelQuery(rows, filterText, conditions),
+    [rows, filterText, conditions],
+  );
 
   const fieldSet = useMemo(
     () => (entity ? directFieldSet(doc, entity, master, mapping) : null),
@@ -268,10 +272,6 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
   }
 
   const related = relatedEntityEntries(doc, entity.key);
-  const filteredRows = useMemo(
-    () => applyPanelQuery(rows, filterText, conditions),
-    [rows, filterText, conditions],
-  );
   const groupField =
     chartField || fieldSet.fields.find((f) => f.type === "text" && !f.isKey)?.name || keyField;
   const segments = groupedCounts(filteredRows.map((r) => (r[groupField] == null ? null : String(r[groupField]))));
