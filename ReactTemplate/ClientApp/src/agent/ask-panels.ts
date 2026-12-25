@@ -69,6 +69,8 @@ export interface PanelHandle {
   submitSave?: () => Promise<Record<string, string[]> | null>;
   /** Reload the panel's fragment (explicit refresh). */
   refresh?: () => void | Promise<void>;
+  /** Open the first record currently rendered by an MVC master. */
+  openFirstRecord?: () => string | null;
 }
 
 const handles = new Map<string, PanelHandle>();
@@ -565,8 +567,16 @@ async function executeDirectiveInner(
       if (root) scrollPanel(root, actionVerb);
       return { ok: true, text: `Scrolled ${target.name}${actionVerb === "scrollToTop" ? " to the top" : actionVerb === "scrollToLeft" ? " to the left" : ""}.` };
     }
+    case "openFirstRecord": {
+      if (!handle?.openFirstRecord) return { ok: false, text: `${target.name} does not provide a first-record action.` };
+      const recordName = handle.openFirstRecord();
+      return recordName
+        ? { ok: true, text: `Opened the first displayed record, ${recordName}, from ${target.name}.` }
+        : { ok: false, text: `${target.name} has no displayed records to open.` };
+    }
     case "refresh": {
-      if (handle?.refresh) await handle.refresh();
+      if (!handle?.refresh) return { ok: false, text: `${target.name} does not provide a refresh action.` };
+      await handle.refresh();
       return { ok: true, text: `Refreshed ${target.name}.` };
     }
     case "highlightField": {

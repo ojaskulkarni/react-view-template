@@ -331,11 +331,11 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
    form WRAPS — on a phone-width panel the input takes a row
    and the Ask / Attach / voice controls flow onto the next,
    so no control is ever clipped off the panel's edge. */
-.ask-panel { max-width: 100%; }
+.ask-panel { max-width: 100%; font-size: 0.95em; }
 .ask-panel form { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 8px; }
 .ask-panel input[type="text"] { flex: 1 1 auto; min-width: 0; }
 .ask-panel-log { margin: 0.5rem 0 0; padding: 0; list-style: none; }
-.ask-panel-log li { margin: 0.25rem 0; }
+.ask-panel-log li { margin: 0.25rem 0; font-size: 0.92em; }
 .ask-panel-log .ask-user { font-weight: 600; }
 .ask-panel-pending { margin-top: 0.5rem; }
 
@@ -361,7 +361,9 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
 .rvt-tab-tint.tab-tint-mvc { background: #dbeafe; }
 .rvt-tab-tint.tab-tint-direct { background: #dcfce7; }
 .panel-surface .dv-tab:has(> .tab-tint-mvc) { background: #dbeafe; }
+.panel-surface .dv-tab:is([aria-selected="true"], .dv-active-tab):has(> .tab-tint-mvc) { background: #bfdbfe; }
 .panel-surface .dv-tab:has(> .tab-tint-direct) { background: #dcfce7; }
+.panel-surface .dv-tab:is([aria-selected="true"], .dv-active-tab):has(> .tab-tint-direct) { background: #bbf7d0; }
 
 /* Ask voice controls (Dec 24, 2026): the mic + speaker buttons
    sit in the Ask form's row. */

@@ -15,7 +15,7 @@
 //     light green class) the binding's tab component applies.
 
 import { describe, expect, test } from "bun:test";
-import { sanitizeViewPanels, type ViewPanelDescriptor } from "../src/panels/engine";
+import { panelAddPlacement, resolveDockedPanelReference, sanitizeViewPanels, type ViewPanelDescriptor } from "../src/panels/engine";
 import { ASK_PANEL_DESCRIPTOR } from "../src/panels/openers";
 import { mvcEntityMasterDescriptor } from "../src/panels/mvc-core";
 import { BUILTIN_ENTRIES_ENTITY } from "../src/panels/mvc-manifest";
@@ -108,5 +108,13 @@ describe("title-bar tints by panel type (light shades)", () => {
     expect(tabTintClassForPanel("view-direct-account", "direct-entity")).toBe("tab-tint-direct");
     expect(tabTintClassForPanel("view-direct-entry-of-payPeriod-dec25", "direct-entity")).toBe("tab-tint-direct");
     expect(tabTintClassForPanel("view-direct-account")).toBe("tab-tint-direct");
+  });
+});
+
+describe("ordinary panel opened while Ask is active", () => {
+  test("a new ordinary panel stays docked when Ask is the only open panel", () => {
+    const reference = resolveDockedPanelReference("view-ask", [{ id: "view-ask", floating: true }]);
+    expect(reference).toBeNull();
+    expect(panelAddPlacement("docked", reference, "view-mvc-contacts")).toEqual({});
   });
 });

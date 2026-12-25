@@ -621,7 +621,7 @@ public sealed class AskService(
             directives,
             ("entity", "string", true, "A contract entity key.")));
         tools.Add(new DirectiveTool("panel_action", "panelAction",
-            "Run a verb on an open panel addressed BY NAME (manifest entity title or panel id). Verbs: open, close, focus, scroll, scrollToTop, scrollToLeft, highlightField (with field), changeField (with field, value), save, cancel, refresh. Arguments: panel, verb, field?, value?. Whether a verb applies depends on the panel's category (predefined / mvc-based / direct entity).",
+            "Run a verb on an open panel addressed BY NAME (manifest entity title or panel id). Verbs: open, close, focus, scroll, scrollToTop, scrollToLeft, openFirstRecord, highlightField (with field), changeField (with field, value), save, cancel, refresh. Arguments: panel, verb, field?, value?. Whether a verb applies depends on the panel's category (predefined / mvc-based / direct entity).",
             directives,
             ("panel", "string", true, "Panel name: a manifest entity title or a panel id."),
             ("verb", "string", true, "The verb to run."),
@@ -686,7 +686,7 @@ public sealed class AskService(
 
             Panels are addressed BY NAME — the manifest entity titles ({panels}), currently open panels, and any closed built-in panels named in the user's context. Panel tools: open_create_panel, open_record_panel, open_master_panel open panels through the manifest (focus-or-create). panel_action can open a named available panel or run a verb on an open panel. The verbs a panel supports follow its CATEGORY:
             - predefined panels (built-in / chart panels): the full toolbar — open, close, focus, scroll, scrollToTop, scrollToLeft, refresh, filter, editQuery, editRelationships.
-            - mvc-based panels (the manifest form panels): the form verbs — open, close, focus, scroll, scrollToTop, scrollToLeft, refresh, highlightField, changeField, bulkUpdate, clearFields, resetFields, save, cancel, readValidationErrors.
+            - mvc-based panels (the manifest form panels): the form verbs — open, close, focus, scroll, scrollToTop, scrollToLeft, refresh, highlightField, changeField, bulkUpdate, clearFields, resetFields, save, cancel, readValidationErrors, openFirstRecord (the first record actually displayed by that master panel).
             - direct entity panels (a master entity's referenced entities, from the entity-relationship data): open, close, focus, scroll, scrollToTop, scrollToLeft, refresh, filter, editQuery, openRelated, createRelated.
             panel_bulk_update sets MANY fields in ONE call with a field->value map (never call changeField per field on a large form — forms may have hundreds of fields); panel_clear_fields and panel_reset_fields clear or reset a whole form in one call; panel_read_validation_errors returns a form's validation errors as field -> messages.
 

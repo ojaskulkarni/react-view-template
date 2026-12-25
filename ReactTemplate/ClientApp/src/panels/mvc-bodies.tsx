@@ -300,6 +300,15 @@ export function MvcMasterBody(props: BodyProps): ReactElement {
     return registerPanelHandle(props.panelId, {
       root: () => rootRef.current,
       refresh: () => load(queryRef.current),
+      openFirstRecord: () => {
+        const first = rootRef.current?.querySelector<HTMLElement>("[data-open-edit]");
+        if (!first || !entityKey) return null;
+        const id = Number(first.dataset.openEdit);
+        if (!Number.isFinite(id)) return null;
+        const name = first.closest("tr")?.querySelector("td")?.textContent?.trim() ?? undefined;
+        openMvcEntityEdit(entityKey, id, name);
+        return name ?? `${entityKey} ${id}`;
+      },
     });
   }, [props.panelId, load]);
 
@@ -439,7 +448,7 @@ export function MvcEditBody(props: BodyProps): ReactElement {
         new Promise<Record<string, string[]> | null>((resolve) => {
           const form = rootRef.current?.querySelector<HTMLFormElement>("form[data-mvc-form]");
           if (!form) {
-            resolve(null);
+            resolve({ Save: ["The live MVC form is not available."] });
             return;
           }
           saveResolverRef.current = resolve;

@@ -21,6 +21,7 @@
 // NEW file (Dec 24, 2026).
 
 import { useMemo, useState, type ReactElement } from "react";
+import { DirectEntityBody } from "./direct-entity";
 import { getEntitySchema } from "./entity-schema";
 import { buildNeighborhood, searchEntities, type ErNode } from "./er-diagram-core";
 import { openSchemaEntity } from "./schema-openers";
@@ -183,6 +184,17 @@ export function ErDiagramBody(): ReactElement {
             </li>
           ))}
         </ul>
+      )}
+      {selectedKey && (
+        <div style={{ marginTop: 14 }}>
+          <h4 style={{ fontSize: 13 }}>Selected entity data</h4>
+          <p className="sub">Schema-backed filters, fields, list and chart for {doc.entities.find((e) => e.key === selectedKey)?.title ?? selectedKey}.</p>
+          <DirectEntityBody
+            dataViewOnly
+            panelId="view-er-diagram"
+            descriptor={{ id: `er-diagram-data-${selectedKey}`, kind: "panel", title: `Entity data: ${selectedKey}`, panelId: "direct-entity", recordKind: selectedKey }}
+          />
+        </div>
       )}
       <p className="sub">
         Click a box to expand its neighborhood; Open panel goes to the entity&rsquo;s panel (its MVC master when

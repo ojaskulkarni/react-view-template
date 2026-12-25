@@ -50,7 +50,7 @@
 //
 // NEW file (Dec 24, 2026).
 
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import type { BodyProps } from "../panels/bodies";
 import { PanelErrorState, PanelStatusLine } from "../panels/mvc-bodies";
 import { ExportMenu } from "../panels/ExportMenu";
@@ -83,6 +83,7 @@ import { CHART_TYPES, resolveChartType } from "./charts";
 import { ChartView } from "./chart-view";
 import { relatedEntityEntries } from "./related-entities";
 import { openSchemaEntity } from "./schema-openers";
+import { registerPanelHandle } from "../agent/ask-panels";
 
 const PANEL_HEADERS = { "X-Panel": "1" } as const;
 
@@ -91,6 +92,7 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
   const spec = props.descriptor.panelId ? CHART_PANEL_SPECS[props.descriptor.panelId] : undefined;
   const entity = spec ? entityByKey(doc, spec.entityKey) : undefined;
   const base = mvcBaseUrl();
+  const rootRef = useRef<HTMLElement | null>(null);
 
   const [rows, setRows] = useState<ChartRow[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -160,6 +162,10 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
   useEffect(() => {
     queuedLoad();
   }, [queuedLoad]);
+  useEffect(() => registerPanelHandle(props.panelId, {
+    root: () => rootRef.current,
+    refresh: queuedLoad,
+  }), [props.panelId, queuedLoad]);
 
   // A server-side change to this entity (the WebSocket push)
   // refreshes the chart — through the queue, like every load.
@@ -196,7 +202,7 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
 
   if (!spec || !entity) {
     return (
-      <section className="panel-section view-panel-body">
+      <section ref={rootRef} className="panel-section view-panel-body">
         <div className="section-banner">Chart</div>
         <p className="sub" style={{ marginTop: 10 }}>
           This panel names chart “{props.descriptor.panelId ?? ""}”, which the shell does not carry.
@@ -211,7 +217,7 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
   const loading = status === "loading";
 
   return (
-    <section className="panel-section view-panel-body">
+    <section ref={rootRef} className="panel-section view-panel-body">
       <div className="section-banner">{spec.title}</div>
       {related.length > 0 && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "8px 0" }}>

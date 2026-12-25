@@ -320,6 +320,23 @@ describe("save, cancel, close (UC-11, UC-12, UC-13)", () => {
     expect(closedIds).toContain("mvc-edit-users-3");
   });
 
+  test("openFirstRecord opens the first record supplied by the live master body", async () => {
+    const unregister = registerPanelHandle("view-mvc-users", {
+      root: () => FAKE_ROOT,
+      openFirstRecord: () => "Priya Nair",
+    });
+    const outcome = await executeDirective({ verb: "openFirstRecord", panel: "Users" }, ctx());
+    expect(outcome.ok).toBe(true);
+    expect(outcome.text).toContain("first displayed record, Priya Nair");
+    unregister();
+  });
+
+  test("refresh refuses when the body has no refresh callback", async () => {
+    const outcome = await executeDirective({ verb: "refresh", panel: "Users" }, ctx());
+    expect(outcome.ok).toBe(false);
+    expect(outcome.text).toContain("does not provide a refresh action");
+  });
+
   test("refresh planning calls the panel handle's refresh (UC-19)", async () => {
     let refreshed = 0;
     const unregister = registerPanelHandle("view-mvc-users", {

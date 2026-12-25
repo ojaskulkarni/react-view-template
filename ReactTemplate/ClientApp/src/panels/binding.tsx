@@ -684,11 +684,10 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
       if (!descriptor.floating && activeIsFloating && dockedReferenceId) {
         api.getPanel(dockedReferenceId)?.api.setActive();
       }
-      const isolateWithoutWorkspace = !descriptor.floating && activeIsFloating && !dockedReferenceId;
       // A FLOATING descriptor (the Ask panel) floats in EVERY
       // layout mode — the mode's placement rules do not apply
       // to it (Dec 24, 2026).
-      const placement = descriptor.floating || isolateWithoutWorkspace
+      const placement = descriptor.floating
         ? { floating: true as const }
         : panelAddPlacement(layoutModeRef.current, placementReferenceId, descriptor.id);
       api.addPanel({
@@ -854,7 +853,7 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     // resize, and maximize it; other overlay windows keep the
     // established cascade geometry.
     const requested = panelId === "view-ask" && area
-      ? { x: area.width - 532, y: area.height - 392, width: 520, height: 380 }
+      ? { x: area.width - 492, y: area.height - 352, width: 480, height: 340 }
       : { x: offset, y: offset, width: 760, height: 500 };
     const geometry = area
       ? fitFloatingGeometry(requested, { width: area.width, height: area.height })

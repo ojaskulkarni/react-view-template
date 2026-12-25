@@ -49,7 +49,7 @@
 //
 // NEW file (Dec 24, 2026).
 
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import type { BodyProps } from "../panels/bodies";
 import { PanelErrorState, PanelStatusLine } from "../panels/mvc-bodies";
 import { enqueuePanelRefresh } from "../panels/refresh-queue";
@@ -70,6 +70,7 @@ import {
 } from "./direct-entity-core";
 import { relatedEntityEntries } from "./related-entities";
 import { openSchemaEntity } from "./schema-openers";
+import { registerPanelHandle } from "../agent/ask-panels";
 import { groupedCounts, pointSeries, resolveChartType, CHART_TYPES, type ChartType } from "./charts";
 import { QueryConditionsEditor } from "./QueryConditionsEditor";
 import { applyPanelQuery, type QueryCondition } from "./query-conditions";
@@ -92,13 +93,14 @@ function inputTypeFor(fieldType: string): string {
   return "text";
 }
 
-export function DirectEntityBody(props: BodyProps): ReactElement {
+export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }): ReactElement {
   const doc = getEntitySchema();
   const mapping = getEntityMapping();
   const entityKey = props.descriptor.recordKind ?? "";
   const entity = entityByKey(doc, entityKey);
   const master: MasterRef | null = useMemo(() => masterFromDescriptor(props.descriptor), [props.descriptor]);
   const base = mvcBaseUrl();
+  const rootRef = useRef<HTMLElement | null>(null);
 
   const [rows, setRows] = useState<Row[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -190,6 +192,10 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
   useEffect(() => {
     queuedLoad();
   }, [queuedLoad]);
+  useEffect(() => registerPanelHandle(props.panelId, {
+    root: () => rootRef.current,
+    refresh: queuedLoad,
+  }), [props.panelId, queuedLoad]);
 
   // A server-side change to this entity (the WebSocket push)
   // refreshes the panel — through the queue, like every load
@@ -287,7 +293,7 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
   const linePoints = segments.map((s, i) => ({ x: i, y: s.value }));
 
   return (
-    <section className="panel-section view-panel-body">
+    <section ref={rootRef} className="panel-section view-panel-body">
       <div className="section-banner">
         {entity.title}
         {master ? ` — of ${master.entityKey} ${master.value}` : ""}
@@ -318,7 +324,7 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
       )}
       {status !== "error" && (
         <>
-          <form
+          {!props.dataViewOnly && <form
             onSubmit={(e) => {
               e.preventDefault();
               void save();
@@ -367,7 +373,7 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
                 </button>
               )}
             </div>
-          </form>
+          </form>}
           <div style={{ display: "flex", gap: 8, margin: "8px 0", flexWrap: "wrap" }}>
             <button
               type="button"
@@ -481,7 +487,7 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
                   {fieldSet.fields.map((f) => (
                     <th key={f.name}>{f.name}</th>
                   ))}
-                  <th>Actions</th>
+                  {!props.dataViewOnly && <th>Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -490,11 +496,11 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
                     {fieldSet.fields.map((f) => (
                       <td key={f.name}>{row[f.name] == null ? "—" : String(row[f.name])}</td>
                     ))}
-                    <td>
+                    {!props.dataViewOnly && <td>
                       <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => startEdit(row)}>
                         Modify
                       </button>
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>

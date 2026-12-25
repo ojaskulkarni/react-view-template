@@ -97,6 +97,7 @@ export type PanelVerb =
   | "scrollToTop"
   | "scrollToLeft"
   | "refresh"
+  | "openFirstRecord"
   | "highlightField"
   | "changeField"
   | "bulkUpdate"
@@ -117,6 +118,7 @@ const VERBS_BY_CATEGORY: Record<PanelCategory, PanelVerb[]> = {
   predefined: [...COMMON_VERBS, "filter", "editQuery", "editRelationships"],
   mvc: [
     ...COMMON_VERBS,
+    "openFirstRecord",
     "highlightField",
     "changeField",
     "bulkUpdate",
