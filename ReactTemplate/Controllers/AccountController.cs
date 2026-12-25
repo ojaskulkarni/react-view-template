@@ -18,7 +18,17 @@ namespace ReactTemplate.Controllers;
 /// (<see cref="PanelHostAuth.SeededUsers"/> — a supervisor and
 /// a regular user); picking one issues the standard cookie with
 /// that employee's name + role claims — no password, and NO
-/// network identity is checked. Downstream is the production
+/// network identity is checked.
+///
+/// PASSWORD MODE (Dec 24, 2026): when the host configures a
+/// password (the flat PayLedger setting names — LEDGER_PASS
+/// for the supervisor, LEDGER_VIEW_USER / LEDGER_VIEW_PASS
+/// for the regular user), the picker goes away — the page
+/// takes a username + password instead (PasswordSignIn: the
+/// passwords live only in host settings, set by the owner
+/// himself), and a correct pair signs in as that user. The
+/// cookie, the claims and everything downstream are
+/// identical. Downstream is the production
 /// pipeline: roles are read from the employee table after
 /// sign-in (GET /Account/Me serves the signed-in employee,
 /// panel set included), the signed-in role feeds the Ask gate
@@ -41,12 +51,35 @@ public class AccountController : Controller
 {
     [HttpGet]
     public IActionResult Login(string? returnUrl = null) =>
-        View(new SignInViewModel { ReturnUrl = returnUrl, Users = PanelHostAuth.SeededUsers });
+        // Password mode (Dec 24, 2026): when the host configured
+        // a password (LEDGER_PASS, or the viewer pair), the page
+        // is a username + password form and the seeded-user
+        // picker is not offered at all.
+        PasswordSignIn.FormMode
+            ? View(new SignInViewModel { ReturnUrl = returnUrl, PasswordMode = true })
+            : View(new SignInViewModel { ReturnUrl = returnUrl, Users = PanelHostAuth.SeededUsers });
 
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Login(SignInViewModel model)
     {
+        if (PasswordSignIn.FormMode)
+        {
+            // The picker is NOT reachable in password mode: an
+            // EmployeeId post validates nothing here. A correct
+            // supervisor pair signs in as the SUPERVISOR
+            // employee; a correct viewer pair as the REGULAR
+            // employee — the same cookie, claims and panel sets
+            // the picker issued for each. Failure is the
+            // generic PayLedger message and issues no cookie.
+            if (PasswordSignIn.Validate(model.UserName, model.Password))
+                return await SignInAndRedirect(PanelHostAuth.Supervisor, model.ReturnUrl);
+            if (PasswordSignIn.ValidateView(model.UserName, model.Password))
+                return await SignInAndRedirect(PanelHostAuth.RegularUser, model.ReturnUrl);
+            ModelState.AddModelError("", "Wrong username or password");
+            return View(new SignInViewModel { ReturnUrl = model.ReturnUrl, PasswordMode = true });
+        }
+
         var employee = EmployeeDirectory.FindById(model.EmployeeId);
         if (employee is null)
         {
@@ -54,7 +87,15 @@ public class AccountController : Controller
             model.Users = PanelHostAuth.SeededUsers;
             return View(model);
         }
+        return await SignInAndRedirect(employee, model.ReturnUrl);
+    }
 
+    /// <summary>Issue the standard sign-in cookie for an
+    /// employee (name + role claims) and land where the flow
+    /// was headed — shared by the picker sign-in and the
+    /// password sign-in so both produce the identical session.</summary>
+    private async Task<IActionResult> SignInAndRedirect(Employee employee, string? returnUrl)
+    {
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, employee.Id),
@@ -67,9 +108,12 @@ public class AccountController : Controller
             CookieAuthenticationDefaults.AuthenticationScheme,
             new ClaimsPrincipal(identity));
 
-        if (!string.IsNullOrWhiteSpace(model.ReturnUrl) && Url.IsLocalUrl(model.ReturnUrl))
-            return Redirect(model.ReturnUrl);
-        return RedirectToAction("Index", "Contacts");
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return Redirect(returnUrl);
+        // No return URL (the sign-in page was opened directly):
+        // the default landing is the shell at "/" (Dec 24, 2026,
+        // shell-default fix) — NOT the standalone Contacts page.
+        return Redirect("/");
     }
 
     /// <summary>The signed-in employee, read from the employee

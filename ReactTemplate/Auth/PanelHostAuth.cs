@@ -123,6 +123,17 @@ public static class PanelHostAuth
         // makes this call gets the seeded users automatically.
         EmployeeDirectory.Seed(SeededUsers);
 
+        // Password sign-in (Dec 24, 2026): read the optional
+        // credentials (the flat PayLedger setting names —
+        // LEDGER_USER / LEDGER_PASS for the supervisor,
+        // LEDGER_VIEW_USER / LEDGER_VIEW_PASS for the regular
+        // user) from host configuration. When a password is
+        // configured, the sign-in page requires it and the
+        // seeded-user picker is disabled — see PasswordSignIn.
+        // The password values themselves live only in the
+        // host's settings, never in code or the repo.
+        PasswordSignIn.Configure(builder.Configuration);
+
         var mode = (builder.Configuration["Auth:Mode"] ?? "cookie").Trim().ToLowerInvariant();
         if (mode == "windows")
         {

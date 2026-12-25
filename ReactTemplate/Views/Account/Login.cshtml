@@ -4,26 +4,56 @@
 }
 <section class="mvc-edit">
     <h2>Sign in</h2>
-    <p>Test sign-in: pick one of the library's seeded users. The standard
-       sign-in cookie is issued with that employee's name and role claims —
-       the same cookie mechanism a network (Windows) sign-in feeds in
-       production. No password and no network identity are checked in
-       this build.</p>
-    <form method="post" asp-controller="Account" asp-action="Login">
-        <input type="hidden" asp-for="ReturnUrl" />
-        <div asp-validation-summary="All" class="validation-summary"></div>
-        @foreach (var user in Model.Users)
-        {
+    @if (Model.PasswordMode)
+    {
+        <p>Sign in with your username and password. The standard
+           sign-in cookie is issued for the supervisor with that
+           employee's name and role claims — the same cookie
+           mechanism a network (Windows) sign-in feeds in
+           production.</p>
+        <form method="post" asp-controller="Account" asp-action="Login">
+            <input type="hidden" asp-for="ReturnUrl" />
+            <div asp-validation-summary="All" class="validation-summary"></div>
             <div class="field">
                 <label>
-                    <input type="radio" name="EmployeeId" value="@user.Id" />
-                    <strong>@user.Name</strong> — @user.Role (@user.Account),
-                    @user.Panels.Count default panels
+                    Username
+                    <input type="text" name="UserName" value="@Model.UserName" autocomplete="username" />
                 </label>
             </div>
-        }
-        <div class="form-actions">
-            <button type="submit" class="btn">Sign in</button>
-        </div>
-    </form>
+            <div class="field">
+                <label>
+                    Password
+                    <input type="password" name="Password" autocomplete="current-password" />
+                </label>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn">Sign in</button>
+            </div>
+        </form>
+    }
+    else
+    {
+        <p>Test sign-in: pick one of the library's seeded users. The standard
+           sign-in cookie is issued with that employee's name and role claims —
+           the same cookie mechanism a network (Windows) sign-in feeds in
+           production. No password and no network identity are checked in
+           this build.</p>
+        <form method="post" asp-controller="Account" asp-action="Login">
+            <input type="hidden" asp-for="ReturnUrl" />
+            <div asp-validation-summary="All" class="validation-summary"></div>
+            @foreach (var user in Model.Users)
+            {
+                <div class="field">
+                    <label>
+                        <input type="radio" name="EmployeeId" value="@user.Id" />
+                        <strong>@user.Name</strong> — @user.Role (@user.Account),
+                        @user.Panels.Count default panels
+                    </label>
+                </div>
+            }
+            <div class="form-actions">
+                <button type="submit" class="btn">Sign in</button>
+            </div>
+        </form>
+    }
 </section>

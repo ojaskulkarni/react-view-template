@@ -18,4 +18,16 @@ public class SignInViewModel
     public string? ReturnUrl { get; set; }
 
     public IReadOnlyList<Employee> Users { get; set; } = Array.Empty<Employee>();
+
+    /// <summary>Password mode (Dec 24, 2026): true when the
+    /// host configured a password (LEDGER_PASS / the viewer
+    /// pair) — the view renders the username + password form
+    /// instead of the picker, and the POST validates the pair
+    /// (PasswordSignIn). The presented password is never
+    /// echoed back to the view.</summary>
+    public bool PasswordMode { get; set; }
+
+    public string? UserName { get; set; }
+
+    public string? Password { get; set; }
 }

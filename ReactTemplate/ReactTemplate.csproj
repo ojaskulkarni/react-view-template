@@ -1,7 +1,14 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- Roll-forward (Dec 24, 2026): the app targets .NET 8
+         (Ojas's VS 2022 cannot load net10 projects, and the
+         library's consumers are .NET 8-based), while the Azure
+         host (view-ojas-linux) runs the .NET 10 stack only.
+         LatestMajor lets the published net8 app run on the
+         .NET 10 runtime there. -->
+    <RollForward>LatestMajor</RollForward>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>ReactTemplate</RootNamespace>
@@ -12,9 +19,11 @@
   <!-- Ask layer (Dec 24, 2026): Microsoft.Extensions.AI with function
        calling over the agent contract; the OpenAI-compatible client
        package supplies the provider IChatClient. The template
-       retargeted to .NET 10 on Dec 24, 2026 (Azure App Service
-       offers view-ojas-linux only .NET 10/11 — no .NET 8); the
-       10.x AI packages serve both target lines unchanged. -->
+       targets .NET 8 (reverted from a brief .NET 10 retarget on
+       Dec 24, 2026 — the Azure host runs the .NET 10 stack and
+       the net8 app rolls forward to it; see
+       DELIVERY-net8-rollforward.md); the 10.x AI packages serve
+       both target lines unchanged. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.AI" Version="10.3.0" />
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.3.0" />
@@ -26,14 +35,14 @@
          Identity/EF Core fallback implementation was removed on
          Ojas's refinement: create-account is a documented
          fallback design (§22), not a second implementation. -->
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="10.0.16" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="8.0.34" />
     <!-- Data layer (Dec 24, 2026): EF Core with the Npgsql
          provider — the ONE data path, over the configured
          connection string (ConnectionStrings:PanelDb, host
          configuration only; the value is never in this repo).
          No in-memory runtime fallback ships. -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.11" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.11" />
     <!-- Ask file parsing (Dec 24, 2026; both approved by Ojas
          for this feature and listed in DELIVERY-phase3.md):
          ExcelDataReader (MIT) reads .xlsx; the Microsoft

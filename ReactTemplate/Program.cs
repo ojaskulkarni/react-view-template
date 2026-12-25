@@ -193,9 +193,21 @@ app.Map("/Panels/Events", async context =>
     }
 });
 
+// Routing (Dec 24, 2026, shell-default fix): the controller route
+// deliberately carries NO default controller. Standalone MVC pages
+// live at their own routes (/Contacts, /Periods, /Account/Login,
+// …) and panel fragments at those routes with ?panel=1. The root
+// "/" matches NO controller route, so it falls through to the
+// fallback below and serves the React shell (index.html) — the
+// shell is the default landing, and the post-sign-in redirect
+// (ReturnUrl=%2F) lands on it. The auth gate is unchanged: the
+// fallback policy still challenges an anonymous hit on "/" to
+// /Account/Login first, and /Account/* routes are controller
+// routes matched before the fallback, so they are never
+// swallowed by the shell.
 app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=Contacts}/{action=Index}/{id?}");
+    pattern: "{controller}/{action=Index}/{id?}");
 app.MapFallbackToFile("index.html");
 
 app.Run();
