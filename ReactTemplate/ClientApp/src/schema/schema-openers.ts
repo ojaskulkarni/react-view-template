@@ -16,6 +16,8 @@
 
 import { facadeRef } from "../panels/facade";
 import { openMvcMaster, openRegisteredPanel } from "../panels/openers";
+import { currentShellVisibility, shellCategoryVisible } from "../panels/shell-visibility";
+import { libraryLog } from "../store/log";
 import { entityByKey, type EntitySchemaDoc, type SchemaEntity } from "./entity-schema";
 import { directEntityDescriptor, type MasterRef } from "./direct-entity-core";
 
@@ -25,8 +27,21 @@ export function openErDiagram(): void {
 }
 
 /** Open (or focus) an entity's direct panel, optionally as the
- * detail of a master record. */
+ * detail of a master record. The VISIBILITY gate (Dec 25,
+ * 2026): while Direct Entity is hidden (the layout menu's
+ * toggle / the host's Shell config) this is a no-op — the
+ * Entity Diagram's open action, the related-entities entries,
+ * and the direct panels' own related chips all resolve
+ * through here, so the one gate disables the direct-panel
+ * open everywhere. The diagram panel itself is unaffected. */
 export function openDirectEntity(entity: SchemaEntity, master: MasterRef | null = null): void {
+  if (!shellCategoryVisible(currentShellVisibility(), "direct")) {
+    libraryLog(
+      "panel",
+      `Open of the direct entity panel for ${entity.key} skipped: Direct entity panels are hidden in this shell.`,
+    );
+    return;
+  }
   facadeRef.current?.openPanel(directEntityDescriptor(entity, master));
 }
 

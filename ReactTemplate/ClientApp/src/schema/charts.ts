@@ -120,6 +120,63 @@ export function pieSlices(segments: readonly ChartSegment[]): PieSlice[] {
   });
 }
 
+/** A "nice" numeric axis over [min, max]: the domain snapped
+ * outward to round step boundaries (steps of 1 / 2 / 2.5 / 5 ×
+ * 10^n) with about `targetCount` intervals, and the tick value
+ * at every step. Chart axes label from this so the scale reads
+ * in round numbers (0 / 2,000 / 4,000 …) instead of the raw
+ * data extremes. Degenerate ranges (min == max) widen around
+ * the value; non-finite inputs fall back to the unit axis. */
+export interface AxisTicks {
+  ticks: number[];
+  min: number;
+  max: number;
+  step: number;
+}
+
+export function niceAxisTicks(min: number, max: number, targetCount = 4): AxisTicks {
+  let lo = Number.isFinite(min) ? min : 0;
+  let hi = Number.isFinite(max) ? max : 1;
+  if (lo > hi) [lo, hi] = [hi, lo];
+  if (lo === hi) {
+    const pad = lo === 0 ? 1 : Math.abs(lo) / 2;
+    lo -= pad;
+    hi += pad;
+  }
+  const rawStep = (hi - lo) / Math.max(1, targetCount);
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const normalized = rawStep / magnitude;
+  const stepMultiplier = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
+  const step = stepMultiplier * magnitude;
+  const niceMin = Math.floor(lo / step) * step;
+  const niceMax = Math.ceil(hi / step) * step;
+  const count = Math.round((niceMax - niceMin) / step);
+  const ticks: number[] = [];
+  for (let i = 0; i <= count; i++) {
+    // toFixed(10) strips binary float dust (0.30000000000000004).
+    ticks.push(Number((niceMin + i * step).toFixed(10)));
+  }
+  return { ticks, min: Number(niceMin.toFixed(10)), max: Number(niceMax.toFixed(10)), step };
+}
+
+/** Format an axis tick value for its label: integers get
+ * thousands separators ("4,000"); fractional steps keep only
+ * the decimals the step needs ("12.5", never "12.5000000001").
+ * Negative zero reads as "0". Deterministic — no locale APIs,
+ * so the labels are identical in every runtime. */
+export function formatAxisValue(value: number, step: number): string {
+  // The decimals a tick label needs are the step's own decimal
+  // places (step 2.5 → 1, step 0.25 → 2, step 2,000 → 0).
+  const stepText = step.toFixed(10).replace(/0+$/, "").replace(/\.$/, "");
+  const decimals = stepText.includes(".") ? stepText.split(".")[1]!.length : 0;
+  const rounded = Number(value.toFixed(decimals));
+  const text = Math.abs(rounded).toFixed(decimals);
+  const [intPart, fracPart] = text.split(".");
+  const grouped = (intPart ?? "0").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const body = fracPart ? `${grouped}.${fracPart}` : grouped;
+  return rounded < 0 ? `-${body}` : body;
+}
+
 /** A point scaled into an SVG box: { cx, cy } in a width ×
  * height viewBox with the given padding, y flipped (SVG y grows
  * downward). Degenerate ranges (all x equal, all y equal) center

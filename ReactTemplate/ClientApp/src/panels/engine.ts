@@ -109,6 +109,13 @@ export interface PanelEngineFacade {
    * closed, in open order. The target set is
    * panelIdsForCloseOthers. */
   closeOtherPanels: (keepPanelId: string) => string[];
+  /** Close every open DOCKED panel — every panel whose
+   * descriptor is not a floating one — each through closePanel.
+   * Floating panels (the Ask panel) are NOT closed: they float
+   * over the layout, they are not part of the docked set this
+   * clears. Returns the ids that were closed, in open order.
+   * The target set is panelIdsForCloseDocked. */
+  closeAllDockedPanels: () => string[];
   /** The active panel's id, from the engine's active-panel event. */
   activePanelId: () => string | null;
   /** Cascade the floating groups: staggered offsets, restored sizes. */
@@ -220,11 +227,15 @@ export function viewPanelAction(openPanelIds: readonly string[], descriptor: Vie
  * active panel (one full-width column — the Dashboard's stacked
  * arrangement); overlay mode → a floating group over the surface
  * (the binding applies the cascade geometry — placement only
- * flags it). Adding with nothing active, or adding the
- * already-active panel itself, carries no position either.
- * Extended Dec 24, 2026 with stacked + overlay. */
+ * flags it); single mode → no position either: the mode's
+ * one-docked-panel rule (panelIdsToCloseForSingleOpen) has
+ * already closed the panel that was open, so the new panel
+ * stacks into the emptied group like a tab. Adding with nothing
+ * active, or adding the already-active panel itself, carries no
+ * position either. Extended Dec 24, 2026 with stacked + overlay;
+ * Dec 25, 2026 with single. */
 export function panelAddPlacement(
-  mode: "tabbed" | "docked" | "stacked" | "overlay",
+  mode: "tabbed" | "docked" | "stacked" | "overlay" | "single",
   activePanelId: string | null | undefined,
   descriptorId: string,
 ): {
@@ -831,6 +842,140 @@ export function panelIdsForCloseAll(openPanelIds: readonly string[]): string[] {
  * mutated. */
 export function panelIdsForCloseOthers(openPanelIds: readonly string[], keepPanelId: string): string[] {
   return openPanelIds.filter((id) => id !== keepPanelId);
+}
+
+// --------------------------------- single mode + close docked
+// SINGLE mode (Dec 25, 2026): exactly ONE docked panel open at
+// a time. The mode's rules are pure functions here, like every
+// other layout rule, so the binding and the tests run the same
+// code:
+//
+//   - splitPanelsForSingleMode: the collapse — which panels a
+//     single-mode layout keeps (the one docked panel + floating
+//     panels) and which it parks (the rest of the docked set,
+//     stashed by the layout slice so leaving the mode restores
+//     it: a Single detour never destroys the panel set another
+//     mode built).
+//   - panelIdsToCloseForSingleOpen: the replace rule for an
+//     open — in single mode, opening a docked panel first
+//     closes every OTHER docked panel (through the facade's
+//     one close path, so the dirty guard applies). Floating
+//     panels are exempt in both directions: the Ask panel is
+//     never closed by a panel switch, and opening it closes
+//     nothing.
+//   - panelIdsForCloseDocked: Close-all-panels' target set —
+//     every docked panel, floating panels (Ask) untouched.
+
+/** Split a panel list for single mode: `kept` is the floating
+ * descriptors (exempt from the one-panel rule) plus the ONE
+ * docked panel — the active one when it is among the list's
+ * docked panels, else the first docked panel — in the input's
+ * relative order; `parked` is the docked panels the split set
+ * aside, in input order. With `countFloatingAsDocked` (the
+ * binding's explicit Dock build, which docks floating
+ * descriptors on purpose), floating descriptors take part in
+ * the one-panel rule like any other panel. The input is never
+ * mutated. */
+export function splitPanelsForSingleMode(
+  panels: readonly ViewPanelDescriptor[],
+  activePanelId: string,
+  options?: { countFloatingAsDocked?: boolean },
+): { kept: ViewPanelDescriptor[]; parked: ViewPanelDescriptor[] } {
+  const exempt = (d: ViewPanelDescriptor): boolean =>
+    d.floating === true && options?.countFloatingAsDocked !== true;
+  const docked = panels.filter((d) => !exempt(d));
+  const chosen = docked.find((d) => d.id === activePanelId) ?? docked[0];
+  const kept = panels.filter((d) => exempt(d) || d === chosen);
+  const parked = docked.filter((d) => d !== chosen);
+  return { kept, parked };
+}
+
+/** The replace rule's close set for an open: in single mode,
+ * opening `descriptor` first closes every other DOCKED panel
+ * currently open (ids in open order). Empty in every other
+ * mode, and empty when the descriptor itself floats — a
+ * floating panel opens over the docked one and closes nothing.
+ * The caller closes each id through the facade's closePanel. */
+export function panelIdsToCloseForSingleOpen(
+  openPanels: readonly { id: string; floating?: boolean }[],
+  descriptor: ViewPanelDescriptor,
+  mode: "tabbed" | "docked" | "stacked" | "overlay" | "single",
+): string[] {
+  if (mode !== "single" || descriptor.floating === true) return [];
+  return openPanels.filter((p) => p.floating !== true && p.id !== descriptor.id).map((p) => p.id);
+}
+
+/** Close-all-panels' target set: every DOCKED panel id, in
+ * open order. Floating panels (the Ask panel) are not the
+ * docked layout's to close and never appear here. Returns a
+ * fresh array; the input is never mutated. */
+export function panelIdsForCloseDocked(openPanels: readonly { id: string; floating?: boolean }[]): string[] {
+  return openPanels.filter((p) => p.floating !== true).map((p) => p.id);
+}
+
+// --------------------------------------- navigation history
+// The Back button's history (Dec 25, 2026): the docked panels
+// the user has OPENED, most recent last, as DESCRIPTORS — a
+// Back target is usually a panel single mode (or a close) took
+// away, so reopening it needs the full descriptor, not just
+// the id. The layout slice stores the list (it persists with
+// the layout); these are its rules:
+//
+//   - pushPanelHistory records an opening: a panel already in
+//     the history moves to the end (its latest opening is the
+//     fact), floating panels never enter, and the list is
+//     capped (PANEL_HISTORY_LIMIT) from the front.
+//   - panelHistoryBackTarget: where Back goes — the most
+//     recent entry that is NOT the current panel (the
+//     "previous distinct panel"); null when there is nowhere
+//     to go (the button renders disabled).
+//   - panelHistoryAfterBack: taking Back trims the history
+//     to the target, so the next Back walks one step further
+//     back instead of toggling between two panels.
+
+/** The navigation history's cap: enough for a working
+ * session's panel hops, small enough to persist with the
+ * layout without growing it without bound. */
+export const PANEL_HISTORY_LIMIT = 20;
+
+/** Record an opening in the navigation history (see the
+ * section note). Returns a fresh array; the input is never
+ * mutated. A floating descriptor is not recorded — the result
+ * is then a copy of the input. */
+export function pushPanelHistory(
+  history: readonly ViewPanelDescriptor[],
+  descriptor: ViewPanelDescriptor,
+  limit: number = PANEL_HISTORY_LIMIT,
+): ViewPanelDescriptor[] {
+  if (descriptor.floating === true) return [...history];
+  const rest = history.filter((d) => d.id !== descriptor.id);
+  return [...rest, descriptor].slice(-Math.max(1, limit));
+}
+
+/** Where Back goes from `currentPanelId`: the most recent
+ * history entry for a DIFFERENT panel, or null when the
+ * history holds nothing else (no history, or only the current
+ * panel) — the button's disabled state. */
+export function panelHistoryBackTarget(
+  history: readonly ViewPanelDescriptor[],
+  currentPanelId: string,
+): ViewPanelDescriptor | null {
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i]!.id !== currentPanelId) return history[i]!;
+  }
+  return null;
+}
+
+/** The history after Back to `targetPanelId`: the prefix
+ * ending at the target's most recent entry — everything after
+ * it goes. A target that is not in the history leaves it
+ * unchanged (a copy). */
+export function panelHistoryAfterBack(
+  history: readonly ViewPanelDescriptor[],
+  targetPanelId: string,
+): ViewPanelDescriptor[] {
+  const index = history.map((d) => d.id).lastIndexOf(targetPanelId);
+  return index < 0 ? [...history] : history.slice(0, index + 1);
 }
 
 // --------------------------------------------- hierarchy title

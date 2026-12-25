@@ -21,11 +21,33 @@ import {
 } from "./mvc-core";
 import { loadMvcManifest } from "./mvc-manifest";
 import { facadeRef } from "./facade";
+import {
+  currentShellVisibility,
+  panelShownInShell,
+  shellCategoryOfPanel,
+  SHELL_CATEGORY_LABELS,
+} from "./shell-visibility";
+import { libraryLog } from "../store/log";
 import { registryPanel } from "../store/layoutSlice";
 import { communicationBusinessSelected, workflowBusinessSelected } from "../store/uiSlice";
 import type { AppDispatch } from "../store/store";
 
 function open(descriptor: ViewPanelDescriptor): void {
+  // The VISIBILITY gate (Dec 25, 2026): every typed opener
+  // funnels through here, so an open of a panel whose shell
+  // category is currently hidden (the layout menu's toggles /
+  // the host's Shell config) is a no-op — a hidden category's
+  // panels cannot be opened until the category is shown again.
+  // The mirror in shell-visibility.ts carries the current
+  // state to this module-level path (everything shown until
+  // the store's first sync — the pre-visibility behavior).
+  if (!panelShownInShell(descriptor, currentShellVisibility())) {
+    libraryLog(
+      "panel",
+      `Open of panel ${descriptor.id} ("${descriptor.title}") skipped: ${SHELL_CATEGORY_LABELS[shellCategoryOfPanel(descriptor)]} are hidden in this shell.`,
+    );
+    return;
+  }
   facadeRef.current?.openPanel(descriptor);
 }
 

@@ -10,7 +10,7 @@
 
 /** The PanelHost library version (LIBRARY.md carries the
  * boundary and the inclusion/upgrade procedures). */
-export const PANELHOST_LIBRARY_VERSION = "0.3.0";
+export const PANELHOST_LIBRARY_VERSION = "0.5.0";
 //
 // Contents:
 //   - the Ask SETTINGS shape + defaults (the gate is a setting
@@ -321,6 +321,29 @@ export function applyBulkUpdate(
     return { ...f, value: v };
   });
   return { fields: next, applied, unknown };
+}
+
+/** Resolve a spoken/typed field reference to the form's actual
+ * field NAME (Dec 25, 2026): exact name, then case-insensitive
+ * name, then case-insensitive LABEL. Ask directives name fields
+ * the way a person (or the contract) does — "phone" — while the
+ * rendered form's controls carry the view model's names
+ * ("Phone"); the executor remaps through this before writing,
+ * so the two vocabularies meet without either side hardcoding
+ * the other. Returns null when nothing matches (the caller
+ * reports the form's real fields). */
+export function resolveFormFieldName(
+  fields: readonly FormFieldModel[],
+  wanted: string,
+): string | null {
+  const exact = fields.find((f) => f.name === wanted);
+  if (exact) return exact.name;
+  const lowered = wanted.trim().toLowerCase();
+  if (!lowered) return null;
+  const byName = fields.find((f) => f.name.toLowerCase() === lowered);
+  if (byName) return byName.name;
+  const byLabel = fields.find((f) => f.label.trim().toLowerCase() === lowered);
+  return byLabel ? byLabel.name : null;
 }
 
 /** Clear every field in one call (checkboxes unchecked). */

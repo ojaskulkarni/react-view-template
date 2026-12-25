@@ -95,6 +95,12 @@ var aiSettings = builder.Configuration.GetSection("Ai").Get<AiSettings>() ?? new
 var askSettings = builder.Configuration.GetSection("Ask").Get<AskSettings>() ?? new AskSettings();
 builder.Services.AddSingleton(aiSettings);
 builder.Services.AddSingleton(askSettings);
+// Shell visibility (Dec 25, 2026, PanelHost 0.5.0): the "Shell"
+// section's startup visibility for the shell's five surfaces,
+// bound once here like the Ask settings; PanelsController
+// serves it on the manifest document. Defaults all shown.
+var shellSettings = builder.Configuration.GetSection("Shell").Get<ShellSettings>() ?? new ShellSettings();
+builder.Services.AddSingleton(shellSettings);
 builder.Services.AddSingleton<AgentDispatcher>();
 builder.Services.AddSingleton<AskService>(sp => new AskService(
     sp.GetService<IChatClient>(),

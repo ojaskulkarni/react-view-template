@@ -26,8 +26,15 @@
 import { libraryLog } from "../store/log";
 import { facadeRef } from "../panels/facade";
 import { mvcEntities, type MvcPanelEntity } from "../panels/mvc-manifest";
-import { mvcMasterPanelId } from "../panels/mvc-core";
+import { mvcEditPanelId, mvcMasterPanelId } from "../panels/mvc-core";
+import { mvcContactEditPanelId } from "../panels/mvc-contacts-core";
 import { openMvcEntityEdit, openMvcMaster } from "../panels/openers";
+import {
+  currentShellVisibility,
+  shellCategoryVisible,
+  SHELL_CATEGORY_LABELS,
+  type ShellCategory,
+} from "../panels/shell-visibility";
 import {
   applyBulkUpdate,
   categoryForPanelId,
@@ -35,6 +42,7 @@ import {
   evaluateGate,
   parseValidationErrors,
   resetToDefaults,
+  resolveFormFieldName,
   resolvePanelName,
   validationReadout,
   verbAllowed,
@@ -73,6 +81,28 @@ export function registerPanelHandle(panelId: string, handle: PanelHandle): () =>
 
 export function panelHandle(panelId: string): PanelHandle | undefined {
   return handles.get(panelId);
+}
+
+/** Wait for a panel's handle to register (Dec 25, 2026): a
+ * directive sequence that OPENS an edit panel and then writes
+ * to it in the same Ask response races the body's fragment
+ * load — the handle registers when the form mounts, a beat
+ * after the facade adds the panel. Poll briefly for it; a
+ * handle that already exists returns at once (the common
+ * case, and every pre-registered test handle). */
+export async function waitForPanelHandle(
+  panelId: string,
+  timeoutMs = 4000,
+): Promise<PanelHandle | undefined> {
+  const existing = panelHandle(panelId);
+  if (existing) return existing;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    const handle = panelHandle(panelId);
+    if (handle) return handle;
+  }
+  return undefined;
 }
 
 // -------------------------------------------------------- field access
@@ -199,6 +229,45 @@ export interface OpenPanelInfo {
   title: string;
   panelKey?: string;
   entityKey?: string;
+  /** The record an edit panel holds (Dec 25, 2026) — the
+   * descriptor's recordId; null for master/predefined panels
+   * and for a create panel. Part of the open-panel context the
+   * shell sends the Ask layer with every prompt. */
+  recordId?: number | null;
+  /** Whether this is the layout's active panel (Dec 25,
+   * 2026) — a bare field update ("add phone …") targets the
+   * record in the ACTIVE edit panel. */
+  active?: boolean;
+}
+
+/** The structural shape of a layout panel descriptor, for
+ * building the context without importing the engine here. */
+export interface PanelDescriptorLike {
+  id: string;
+  title: string;
+  panelId?: string;
+  recordKind?: string;
+  recordId?: number;
+}
+
+/** Build the open-panel context from the layout's descriptors
+ * (Dec 25, 2026): identity only — panel id, title, panel key,
+ * entity key, the record an edit panel holds, and which panel
+ * is active. This is what AskPanel sends the server with each
+ * prompt AND what the executor dedupes against: the single
+ * source of truth for "already open". */
+export function openPanelInfos(
+  descriptors: readonly PanelDescriptorLike[],
+  activePanelId: string,
+): OpenPanelInfo[] {
+  return descriptors.map((p) => ({
+    panelId: p.id,
+    title: p.title,
+    panelKey: p.panelId,
+    entityKey: p.recordKind,
+    recordId: p.recordId ?? null,
+    active: p.id === activePanelId,
+  }));
 }
 
 /** The addressable set: the manifest entities (master + the
@@ -246,6 +315,11 @@ export interface AskDirective {
   verb: string;
   entity?: string;
   id?: number;
+  /** The record's display name (Dec 25, 2026): an openRecord
+   * directive carries it so a freshly opened edit panel is
+   * titled with the record's name, the way a list-opened edit
+   * is — and so outcomes can name the record, not just its id. */
+  name?: string;
   panel?: string;
   field?: string;
   value?: string;
@@ -294,8 +368,33 @@ async function executeDirectiveInner(
   const entities = mvcEntities();
   const entityByKey = (key?: string) => entities.find((e) => e.key === key);
 
+  // The VISIBILITY gates (Dec 25, 2026, shell-visibility.ts):
+  // a directive that would open a panel of a currently hidden
+  // category is a NO-OP with a plain-words outcome — the
+  // openers refuse the open as well, but the outcome must say
+  // what happened rather than report an open that never
+  // landed. And while Ask itself is hidden its panel is
+  // closed, so a directive that still arrives (a held queue
+  // resuming after the toggle, a host driving the executor
+  // directly) does nothing at all.
+  const visibility = currentShellVisibility();
+  if (!shellCategoryVisible(visibility, "ask")) {
+    return {
+      ok: false,
+      text: "Ask is hidden in this shell right now (layout menu → Show: Ask), so I didn't run that.",
+    };
+  }
+  const hiddenCategoryOutcome = (category: ShellCategory): DirectiveOutcome => ({
+    ok: false,
+    text: `${SHELL_CATEGORY_LABELS[category]} are hidden in this shell right now (layout menu → Show: ${SHELL_CATEGORY_LABELS[category]}), so I didn't open anything.`,
+  });
+
   // ---- creation / opening directives (the headline flow first)
   if (directive.verb === "openCreate" || directive.verb === "openRecord" || directive.verb === "openMaster") {
+    // Every creation/opening directive targets an MVC entity
+    // panel (a master or an edit form) — the MVC category's
+    // visibility governs them all.
+    if (!shellCategoryVisible(visibility, "mvc")) return hiddenCategoryOutcome("mvc");
     const entity = entityByKey(directive.entity);
     if (!entity) {
       return {
@@ -303,16 +402,46 @@ async function executeDirectiveInner(
         text: `I couldn't match that to an entity. Entities: ${entities.map((e) => e.title).join(", ")}.`,
       };
     }
+    // Panel-opening discipline (Dec 25, 2026): opening is a
+    // supported Ask verb, but it is context-aware and
+    // duplicate-free — the open-panel context says what is
+    // already open, the openers are focus-or-create by
+    // deterministic id, and the outcome SAYS when the panel
+    // was already there (a focus, not a spawn).
+    const openIds = new Set(ctx.openPanels.map((p) => p.panelId));
     if (directive.verb === "openCreate") {
+      const createId = entity.key === "contacts" ? mvcContactEditPanelId(null) : mvcEditPanelId(entity.key, null);
+      const already = openIds.has(createId);
       openMvcEntityEdit(entity.key, null);
-      return { ok: true, text: `Opened the create form for ${entityTitle(entity, entity.key)} in a panel.` };
+      return {
+        ok: true,
+        text: already
+          ? `The create form for ${entityTitle(entity, entity.key)} is already open — focused it.`
+          : `Opened the create form for ${entityTitle(entity, entity.key)} in a panel.`,
+      };
     }
     if (directive.verb === "openRecord") {
-      openMvcEntityEdit(entity.key, directive.id ?? null);
-      return { ok: true, text: `Opened ${entityTitle(entity, entity.key)} ${directive.id ?? ""} in a panel.`.trim() };
+      const editId = entity.key === "contacts"
+        ? mvcContactEditPanelId(directive.id ?? null)
+        : mvcEditPanelId(entity.key, directive.id ?? null);
+      const already = openIds.has(editId);
+      openMvcEntityEdit(entity.key, directive.id ?? null, directive.name);
+      return {
+        ok: true,
+        text: already
+          ? `Focused the already-open edit panel for ${directive.name ?? `${entityTitle(entity, entity.key)} ${directive.id ?? ""}`.trim()}.`
+          : `Opened ${entityTitle(entity, entity.key)} ${directive.id ?? ""} in a panel.`.trim(),
+      };
     }
+    const masterId = mvcMasterPanelId(entity.key);
+    const masterAlready = openIds.has(masterId);
     openMvcMaster(entity.key);
-    return { ok: true, text: `Opened the ${entityTitle(entity, entity.key)} panel.` };
+    return {
+      ok: true,
+      text: masterAlready
+        ? `${entityTitle(entity, entity.key)} is already open — focused it.`
+        : `Opened the ${entityTitle(entity, entity.key)} panel.`,
+    };
   }
 
   // ---- panel verbs by name. (The server's panel_action tool
@@ -351,10 +480,26 @@ async function executeDirectiveInner(
     }
   }
 
-  const handle = panelHandle(target.panelId);
+  // A form verb against a panel that is OPEN but whose body
+  // has not mounted yet — the open-then-write sequence in one
+  // Ask response (Dec 25, 2026) — waits for the handle to
+  // register instead of failing "no editable form open".
+  const FORM_VERBS: PanelVerb[] = [
+    "highlightField", "changeField", "bulkUpdate", "clearFields", "resetFields", "save", "readValidationErrors",
+  ];
+  const handle = FORM_VERBS.includes(actionVerb) && target.open
+    ? await waitForPanelHandle(target.panelId)
+    : panelHandle(target.panelId);
 
   switch (actionVerb) {
     case "open": {
+      // Opening a not-yet-open panel by name goes to its MVC
+      // master — refused while MVC is hidden (the panel is
+      // already closed then, so this is the not-open path
+      // only; an open target just focuses, below).
+      if (target.entityKey && !target.open && !shellCategoryVisible(visibility, "mvc")) {
+        return hiddenCategoryOutcome("mvc");
+      }
       if (target.entityKey && !target.open) openMvcMaster(target.entityKey);
       else facade?.focusPanel(target.panelId);
       return { ok: true, text: `Opened ${target.name}.` };
@@ -399,19 +544,31 @@ async function executeDirectiveInner(
       }
       const current = handle.getFields();
       if (actionVerb === "changeField") {
-        const result = applyBulkUpdate(current, { [directive.field ?? ""]: directive.value ?? "" });
-        if (result.unknown.length > 0) {
+        // The directive names the field the way a person (or
+        // the contract) does; the form's controls carry the
+        // view model's names — remap before writing (Dec 25,
+        // 2026: "phone" in the prompt, "Phone" on the form).
+        const matched = resolveFormFieldName(current, directive.field ?? "");
+        if (!matched) {
           return { ok: false, text: `I couldn't match "${directive.field}" to a field on ${target.name}. Fields: ${current.map((f) => f.name).join(", ")}.` };
         }
+        const result = applyBulkUpdate(current, { [matched]: directive.value ?? "" });
         writeFormFields(root, result.fields);
-        return { ok: true, text: `Set ${directive.field} on ${target.name}.` };
+        return { ok: true, text: `Set ${matched} on ${target.name}.` };
       }
       if (actionVerb === "bulkUpdate") {
-        const result = applyBulkUpdate(current, directive.fields ?? {});
+        const remapped: Record<string, string> = {};
+        const unknown: string[] = [];
+        for (const [key, value] of Object.entries(directive.fields ?? {})) {
+          const matched = resolveFormFieldName(current, key);
+          if (matched) remapped[matched] = value;
+          else unknown.push(key);
+        }
+        const result = applyBulkUpdate(current, remapped);
         writeFormFields(root, result.fields);
         return {
           ok: true,
-          text: `Updated ${result.applied.length} field(s) on ${target.name} in one call${result.unknown.length > 0 ? `; unknown field(s) skipped: ${result.unknown.join(", ")}` : ""}.`,
+          text: `Updated ${result.applied.length} field(s) on ${target.name} in one call${unknown.length > 0 ? `; unknown field(s) skipped: ${unknown.join(", ")}` : ""}.`,
         };
       }
       const next = actionVerb === "clearFields" ? clearAllFields(current) : resetToDefaults(current);

@@ -25,6 +25,20 @@ namespace ReactTemplate.Agent;
 ///   "save panel &lt;panel&gt;" / "cancel &lt;panel&gt;" / "close &lt;panel&gt;" → panel_action(...)
 ///   anything else                          → a text reply listing the surface.
 ///
+/// The create verb must name the entity as its DIRECT OBJECT
+/// ("add contact", never "add phone … to a contact") — a field
+/// update phrased with "add" is not a creation (Dec 25, 2026:
+/// "add phone 6144556 in edit contact" opened a create form;
+/// field updates are resolved by AskUpdateResolver before the
+/// prompt reaches this client, and this rule keeps the stub
+/// from recreating the mistake on its own). Record ids are
+/// extracted ONLY from id positions (a "#id", the number right
+/// after the entity's name, or "id N") and parsed overflow-
+/// safely: a long digit string in a prompt (a phone number) is
+/// data, never an id, and must never crash the call (Dec 25,
+/// 2026: "Add phone 6145566086 to Elena Brooks" died in
+/// int.Parse — 6,145,566,086 exceeds Int32.MaxValue).
+///
 /// When the conversation already contains function results, the
 /// stub answers with a plain summary of them (that is the model's
 /// second turn under function invocation).
@@ -84,7 +98,7 @@ public sealed partial class StubChatClient : IChatClient
         var lower = text.ToLowerInvariant();
 
         var entity = MatchEntity(lower);
-        var id = IdRegex().Match(text) is { Success: true } m ? int.Parse(m.Groups[1].Value) : (int?)null;
+        var id = ExtractId(text, entity);
 
         // Panel verbs first when a panel is named ("the Users panel",
         // "panel Users", or a quoted name).
@@ -114,7 +128,7 @@ public sealed partial class StubChatClient : IChatClient
 
         if (entity is null) return null;
 
-        if (lower.Contains("create") || lower.Contains("new ") || lower.StartsWith("add "))
+        if (IsCreateFor(text, entity))
             return ("open_create_panel", new() { ["entity"] = entity.Key });
         if (lower.Contains("delete") && id is not null)
             return ($"{entity.Key}_delete", new() { ["id"] = id.Value });
@@ -148,6 +162,71 @@ public sealed partial class StubChatClient : IChatClient
                 return e;
         }
         return null;
+    }
+
+    /// <summary>The record id a prompt names, or null. Ids are
+    /// read ONLY from id positions — "#&lt;digits&gt;", the digits
+    /// immediately after the matched entity's name ("open user
+    /// 3"), or "id &lt;digits&gt;" — and parsed with
+    /// long.TryParse + an Int32 range check: a digit string that
+    /// does not fit an Int32 (a phone number, a large amount)
+    /// names no record and reads as NO id, never as an exception
+    /// (Dec 25, 2026, the Int32-overflow fix).</summary>
+    private static int? ExtractId(string text, AgentEntity? entity)
+    {
+        string? digits = null;
+        var hash = HashIdRegex().Match(text);
+        if (hash.Success)
+        {
+            digits = hash.Groups[1].Value;
+        }
+        else if (entity is not null)
+        {
+            foreach (var word in new[] { entity.Key, entity.Singular, entity.Plural, entity.Title })
+            {
+                var after = Regex.Match(text, $@"\b{Regex.Escape(word)}\s+#?(\d+)", RegexOptions.IgnoreCase);
+                if (after.Success) { digits = after.Groups[1].Value; break; }
+            }
+        }
+        if (digits is null)
+        {
+            var named = NamedIdRegex().Match(text);
+            if (named.Success) digits = named.Groups[1].Value;
+        }
+        if (digits is null) return null;
+        return long.TryParse(digits, out var value) && value is >= 0 and <= int.MaxValue
+            ? (int)value
+            : null;
+    }
+
+    /// <summary>True when the prompt is a creation request FOR
+    /// this entity: a create verb (create / new / add) whose
+    /// direct object — after an optional article and an optional
+    /// "new" — IS the entity's name. "add phone 6144556 in edit
+    /// contact" mentions the contacts entity but its object is
+    /// "phone", so it is NOT a creation (Dec 25, 2026).</summary>
+    private static bool IsCreateFor(string text, AgentEntity entity)
+    {
+        var m = CreateVerbRegex().Match(text);
+        if (!m.Success) return false;
+        var rest = text[m.Length..].TrimStart();
+        foreach (var article in new[] { "a ", "an ", "the " })
+        {
+            if (rest.StartsWith(article, StringComparison.OrdinalIgnoreCase))
+            {
+                rest = rest[article.Length..].TrimStart();
+                break;
+            }
+        }
+        if (rest.StartsWith("new ", StringComparison.OrdinalIgnoreCase))
+            rest = rest[4..].TrimStart();
+        foreach (var word in new[] { entity.Key, entity.Singular, entity.Plural, entity.Title })
+        {
+            if (rest.StartsWith(word, StringComparison.OrdinalIgnoreCase) &&
+                (rest.Length == word.Length || !char.IsLetterOrDigit(rest[word.Length])))
+                return true;
+        }
+        return false;
     }
 
     private static string? MatchPanel(string text)
@@ -196,8 +275,14 @@ public sealed partial class StubChatClient : IChatClient
         return raw;
     }
 
-    [GeneratedRegex(@"#?(\d+)")]
-    private static partial Regex IdRegex();
+    [GeneratedRegex(@"#\s*(\d+)")]
+    private static partial Regex HashIdRegex();
+
+    [GeneratedRegex(@"\bid\s+#?\s*(\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex NamedIdRegex();
+
+    [GeneratedRegex(@"^\s*(please\s+)?(create|new|add)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CreateVerbRegex();
 
     [GeneratedRegex(@"\bfor\s+(.+)$")]
     private static partial Regex ForRegex();

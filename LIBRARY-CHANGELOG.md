@@ -9,6 +9,9 @@ change: what changed, and which versions work together.
 
 | Library | Manifest | Host requirements |
 |---|---|---|
+| 0.5.0 | v1 | Same as 0.4.0, plus the OPTIONAL `Shell` configuration section (startup visibility; omitted = everything shown). The manifest document gains an additive `shell` member — the version stays 1 and shells that do not know the member ignore it |
+| 0.4.0 | v1 | Same as 0.3.1 — no new host requirements (shell-only behaviors) |
+| 0.3.1 | v1 | Same as 0.3.0 — no new host requirements (Ask context/update behavior) |
 | 0.3.0 | v1 | Same as 0.2.0 — no new host requirements (shell-only behaviors + one committed config default) |
 | 0.2.0 | v1 | .NET 8 host (`net8.0`); Microsoft.Extensions.AI 10.3.0 (+ Microsoft.Extensions.AI.OpenAI 10.3.0 for an OpenAI-compatible provider); React shell with dockview ^8, Redux Toolkit ^2, React ^19; a `/Panels/Manifest` endpoint and an agent contract endpoint in the host |
 | 0.1.0 | v1 | .NET 8 host (`net8.0`); React shell with dockview ^8, Redux Toolkit ^2, React ^19; a `/Panels/Manifest` endpoint in the host |
@@ -25,6 +28,115 @@ Rules:
   behavior switches.
 
 ## Changelog
+
+### 0.5.0 — Dec 25, 2026 (Shell visibility: runtime + startup show/hide)
+
+- **Five toggleable surfaces**: Ask, predefined panels, MVC
+  panels, direct entity panels, and the chart panels (their
+  own toggle, carved out of predefined). The pure rules live in
+  `src/panels/shell-visibility.ts` (category classification,
+  config normalization, section filtering, close target sets);
+  the state lives in the layout slice (`visibility` +
+  `visibilityUserSet`, persisted with the layout) BESIDE the
+  envelope — a toggle never touches the envelope or the
+  arrangement, so there is no rebuild and no flicker; the only
+  envelope changes a hide produces are the closes themselves.
+- **Runtime control**: the launcher's layout menu gains one
+  checkbox per category ("Show: …", `menuitemcheckbox`). A
+  checkbox does not close the menu and is not a navigation
+  pick. Toggling overrides the startup default live, persists
+  per user, and ends the startup seed's authority
+  (`shellVisibilitySeeded` applies only while
+  `visibilityUserSet` is false — the STARTUP_CONFIG rule).
+- **Startup config**: the host's `Shell` section
+  (`Support/ShellSettings.cs`: `ShowAsk`, `ShowPredefined`,
+  `ShowMvcPanels`, `ShowDirectEntity`, `ShowCharts` — all
+  default true) is bound in `Program.cs` and served by
+  `PanelsController` on the manifest document as the ADDITIVE
+  `shell` member (manifest version stays 1; lenient parse —
+  only an explicit false hides; absent = all shown). The
+  launcher seeds the slice when the manifest lands.
+- **Hide semantics**: hiding removes the category's launcher
+  entries and closes its open panels through the facade's one
+  close path (dirty guard respected). Hiding Ask closes the
+  floating panel, removes the FAB (App reads the slice), and
+  makes Ask directives no-ops. Hiding Direct Entity leaves
+  the Entity Diagram in place with its direct-panel Open
+  action disabled. Showing restores entries; nothing reopens.
+  Every open path is gated — the typed openers
+  (`panels/openers.ts`), the schema openers, the ER diagram,
+  and the Ask executor (plain-words no-op outcomes). A
+  module-level mirror (`store.ts` syncs it from the slice)
+  carries the state to those module-level paths.
+- **Not authorization**: the seeded per-user panel sets
+  (PanelHostAuth via `/Account/Me`) remain the authority for
+  what a user may open; visibility only governs what the
+  shell shows and offers. `AccountController.cs` untouched.
+
+### 0.4.0 — Dec 25, 2026 (Single layout mode + Back + Close all panels)
+
+- **Single layout mode**: `LayoutMode` gains `"single"` — one
+  docked panel open at a time. The binding's open path closes
+  the currently open docked panel first (the engine's
+  `panelIdsToCloseForSingleOpen`, through the one close path —
+  the dirty guard can hold an open), then opens the new one;
+  focus-or-create is unchanged, and floating descriptors (the
+  Ask panel) are exempt in both directions. Builds and restores
+  in single mode collapse through `splitPanelsForSingleMode`.
+  The mode switch itself collapses the envelope and PARKS the
+  displaced docked set in the layout slice (`parkedPanels`,
+  persisted with the layout); leaving Single restores it merged
+  with the detour's opens, so the other modes' panel set is
+  never destroyed by a detour. First load in Single: the default
+  layout applies, collapsed to its primary panel (Entries).
+- **Back button + navigation history**: the layout slice keeps
+  `panelHistory` (descriptors, capped at 20, persisted) of the
+  docked panels the user opened — the binding records an entry
+  on every docked add. The launcher's Back button (above the
+  Layout menu) goes to the previous distinct panel
+  (`panelHistoryBackTarget`), focusing it when still open and
+  reopening it from its descriptor when not; taking Back trims
+  the history to the target (`panelHistoryAfterBack`). No
+  target ⇒ the button renders disabled. Reset layout clears
+  the history (and ends any Single detour).
+- **Close all panels**: the facade gains
+  `closeAllDockedPanels` (target set:
+  `panelIdsForCloseDocked`) and the layout menu gains the
+  item — every docked panel closes through the one close
+  path; floating panels (Ask) stay open. Works in every mode.
+
+### 0.3.1 — Dec 25, 2026 (Ask open-panel context + field updates)
+
+- **Open-panel context**: the shell sends the open panels with every
+  Ask call (`AskRequest.Panels` / `AskPanelContext`: panel id, title,
+  panel key, entity key, the record an edit panel holds, and which
+  panel is active), built from the layout descriptors by
+  `openPanelInfos` (src/agent/ask-panels.ts). The Ask panel also
+  re-reads the context live while executing a response's directives,
+  so an open-then-write sequence sees the panel it just opened.
+- **Field updates resolve against the context** (server,
+  `Agent/AskUpdateResolver.cs`): "add phone 6145566086 to Elena
+  Brooks" / "add phone … in edit contact" / a bare field update with
+  an edit panel active target the EXISTING record — open panels
+  first, then the entity search; ambiguous or missing names get a
+  clarification, never a create form. A resolved update opens/focuses
+  the record's edit panel with the field prefilled (changeField) and
+  saves through the standing confirmation gate + the dispatch path
+  (the held write carries the record's full field set); a confirmed
+  save refreshes the open edit panel. Directive execution now stops
+  at a gate hold — the held directive and everything behind it
+  resume in order on confirm.
+- **Panel-opening discipline**: opening stays an Ask verb, but the
+  outcome is context-aware — an already-open panel is focused and
+  the reply says so; nothing spawns a duplicate.
+- **Stub hardening**: record ids are extracted only from id
+  positions and parsed overflow-safely (a 10-digit phone number in
+  a prompt crashed the call with an Int32 overflow); the create
+  verb requires the entity as its direct object, so "add phone …
+  in edit contact" no longer opens a create form. Field references
+  in directives are remapped to the rendered form's field names
+  (name/label, case-insensitive) before writing, and a form verb
+  against a just-opened panel waits for its handle to register.
 
 ### 0.3.0 — Dec 24, 2026 (floating Ask + default layout + title-bar tints)
 

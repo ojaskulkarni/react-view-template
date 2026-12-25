@@ -7,7 +7,9 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+  formatAxisValue,
   groupedCounts,
+  niceAxisTicks,
   pieSlices,
   pointSeries,
   resolveChartType,
@@ -101,5 +103,51 @@ describe("charts: geometry helpers", () => {
     const single = scalePoints([{ x: 5, y: 5 }], 100, 80, 10);
     expect(single).toEqual([{ cx: 50, cy: 40 }]);
     expect(scalePoints([], 100, 100)).toEqual([]);
+  });
+});
+
+describe("charts: niceAxisTicks", () => {
+  test("snaps the domain outward to round steps", () => {
+    expect(niceAxisTicks(0, 170, 4)).toEqual({ ticks: [0, 50, 100, 150, 200], min: 0, max: 200, step: 50 });
+    expect(niceAxisTicks(0, 4472, 4)).toEqual({
+      ticks: [0, 2000, 4000, 6000],
+      min: 0,
+      max: 6000,
+      step: 2000,
+    });
+  });
+
+  test("fractional ranges get fractional steps", () => {
+    expect(niceAxisTicks(5, 7.5, 4)).toEqual({ ticks: [5, 6, 7, 8], min: 5, max: 8, step: 1 });
+    expect(niceAxisTicks(10, 20, 4).ticks).toEqual([10, 12.5, 15, 17.5, 20]);
+  });
+
+  test("negative values keep their sign on the scale", () => {
+    expect(niceAxisTicks(-50, 100, 4)).toEqual({ ticks: [-50, 0, 50, 100], min: -50, max: 100, step: 50 });
+  });
+
+  test("degenerate ranges widen instead of dividing by zero", () => {
+    const flat = niceAxisTicks(3, 3, 4);
+    expect(flat.min).toBeLessThan(3);
+    expect(flat.max).toBeGreaterThan(3);
+    expect(flat.ticks).toContain(3);
+    const zero = niceAxisTicks(0, 0, 4);
+    expect(zero.ticks).toContain(0);
+    expect(zero.max).toBeGreaterThan(zero.min);
+  });
+});
+
+describe("charts: formatAxisValue", () => {
+  test("integers group their thousands", () => {
+    expect(formatAxisValue(2000, 2000)).toBe("2,000");
+    expect(formatAxisValue(6000, 2000)).toBe("6,000");
+    expect(formatAxisValue(0, 50)).toBe("0");
+    expect(formatAxisValue(-50, 50)).toBe("-50");
+  });
+
+  test("fractional steps keep exactly the decimals the step needs", () => {
+    expect(formatAxisValue(12.5, 2.5)).toBe("12.5");
+    expect(formatAxisValue(0.25, 0.25)).toBe("0.25");
+    expect(formatAxisValue(10, 2.5)).toBe("10.0");
   });
 });

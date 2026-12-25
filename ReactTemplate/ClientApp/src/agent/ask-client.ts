@@ -131,6 +131,14 @@ export interface AskSubmit {
   role: string;
   confirmed?: boolean;
   confirmOperation?: { operation: string; parameters: Record<string, unknown> } | null;
+  /** The shell's open-panel context (Dec 25, 2026): which
+   * panels are open, which is active, and which entity/record
+   * each edit panel holds. The server resolves update intent
+   * against it and treats it as the source of truth for
+   * "already open". Sent with every call — the confirmation
+   * resubmission included (its post-save refresh directive is
+   * chosen from it). */
+  panels?: readonly OpenPanelInfo[];
   /** An image attached to the prompt (paste/attach in the Ask
    * panel, Dec 24, 2026): sent as a data URL; the server
    * attaches it to the prompt message as image content through
@@ -161,6 +169,14 @@ export async function postAsk(
         confirmOperation: submit.confirmOperation ?? null,
         image: submit.image ?? null,
         file: submit.file ?? null,
+        panels: (submit.panels ?? []).map((p) => ({
+          panelId: p.panelId,
+          title: p.title,
+          panelKey: p.panelKey ?? null,
+          entityKey: p.entityKey ?? null,
+          recordId: p.recordId ?? null,
+          active: p.active ?? false,
+        })),
       }),
     });
     if (handleMvcUnauthorized(res.status, base)) {
@@ -190,15 +206,25 @@ export interface AppliedAsk {
   /** A panel update the shell-side gate held: resubmit the same
    * directive with confirmed=true to run it. */
   heldDirective?: AskDirective;
+  /** The held directive PLUS every directive after it that
+   * did not run (Dec 25, 2026): execution stops at a hold —
+   * a later directive (a save) must never run past a held
+   * earlier one (a prefill) it depends on. Confirming resumes
+   * THIS queue in order. */
+  heldQueue?: AskDirective[];
   /** A raw-SELECT result table, passed through for rendering. */
   table?: { columns: string[]; rows: unknown[][] } | null;
 }
 
-/** Execute a response's directives in order, in the session. */
+/** Execute a response's directives in order, in the session.
+ * The open-panel context may be a live getter (Dec 25, 2026):
+ * it is re-read before EVERY directive, so a sequence that
+ * opens a panel and then writes to it sees the panel it just
+ * opened (a snapshot taken at submit time cannot). */
 export async function applyAskResponse(
   response: AskResponse,
   ctx: {
-    openPanels: readonly OpenPanelInfo[];
+    openPanels: readonly OpenPanelInfo[] | (() => readonly OpenPanelInfo[]);
     role: string;
     updatableBy: Readonly<Record<string, readonly string[]>>;
     confirmed?: boolean;
@@ -206,11 +232,13 @@ export async function applyAskResponse(
 ): Promise<AppliedAsk> {
   const lines: string[] = [];
   const outcomes: DirectiveOutcome[] = [];
-  let heldDirective: AskDirective | undefined;
+  let heldQueue: AskDirective[] | undefined;
   if (response.reply) lines.push(response.reply);
-  for (const directive of response.directives ?? []) {
-    const outcome = await executeDirective(directive, {
-      openPanels: ctx.openPanels,
+  const directives = response.directives ?? [];
+  for (let i = 0; i < directives.length; i++) {
+    const openPanels = typeof ctx.openPanels === "function" ? ctx.openPanels() : ctx.openPanels;
+    const outcome = await executeDirective(directives[i], {
+      openPanels,
       role: ctx.role,
       updatableBy: ctx.updatableBy,
       settings: response.settings ?? cachedSettings,
@@ -218,7 +246,10 @@ export async function applyAskResponse(
     });
     outcomes.push(outcome);
     lines.push(outcome.text);
-    if (outcome.held) heldDirective = outcome.held.directive;
+    if (outcome.held) {
+      heldQueue = [outcome.held.directive, ...directives.slice(i + 1)];
+      break;
+    }
   }
-  return { lines, outcomes, heldDirective, table: response.table ?? null };
+  return { lines, outcomes, heldDirective: heldQueue?.[0], heldQueue, table: response.table ?? null };
 }

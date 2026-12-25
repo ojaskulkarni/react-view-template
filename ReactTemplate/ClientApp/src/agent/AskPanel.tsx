@@ -46,8 +46,8 @@ import { downloadTableExport } from "../panels/export-client";
 import { enqueueAskRun } from "../panels/refresh-queue";
 import { ASK_QUEUE_KEY } from "../store/refreshQueueSlice";
 import { selectClaims } from "../store/authSlice";
-import { selectPanels } from "../store/layoutSlice";
-import { useAppSelector } from "../store/store";
+import { selectActivePanelId, selectPanels } from "../store/layoutSlice";
+import { store, useAppSelector } from "../store/store";
 import {
   applyAskResponse,
   askSettings,
@@ -56,7 +56,7 @@ import {
   postAsk,
   type AskResponse,
 } from "./ask-client";
-import { executeDirective, type AskDirective } from "./ask-panels";
+import { executeDirective, openPanelInfos, type AskDirective } from "./ask-panels";
 import { askSurfaceMode, DEFAULT_ASK_SETTINGS, validationReadout } from "./ask-core";
 import { dictationSupported, speakAnswer, startDictation } from "./ask-voice";
 import { AskVoiceControls } from "./AskVoiceControls";
@@ -71,6 +71,7 @@ import { AskVoiceControls } from "./AskVoiceControls";
 export function AskPanelBody(props: BodyProps): ReactElement {
   const claims = useAppSelector(selectClaims);
   const panels = useAppSelector(selectPanels);
+  const activePanelId = useAppSelector(selectActivePanelId);
   const role =
     claims?.source === "server" ? (claims.serverRole ?? "regular") : (claims?.role ?? "regular");
   const [prompt, setPrompt] = useState("");
@@ -149,7 +150,9 @@ export function AskPanelBody(props: BodyProps): ReactElement {
   };
 
   const [pendingServer, setPendingServer] = useState<AskResponse["pendingConfirmation"]>(null);
-  const [heldDirective, setHeldDirective] = useState<AskDirective | null>(null);
+  // A held panel update AND everything queued behind it (Dec
+  // 25, 2026): confirming resumes the whole queue in order.
+  const [heldQueue, setHeldQueue] = useState<AskDirective[] | null>(null);
   // The visibility flag's settings arrive with the discovery
   // fetch; this tick re-renders the panel once they land.
   const [, setSettingsLoaded] = useState(false);
@@ -164,12 +167,16 @@ export function AskPanelBody(props: BodyProps): ReactElement {
     void loadAskDiscovery().then(() => setSettingsLoaded(true));
   }, []);
 
-  const openPanels = panels.map((p) => ({
-    panelId: p.id,
-    title: p.title,
-    panelKey: p.panelId,
-    entityKey: p.recordKind,
-  }));
+  // The open-panel context (Dec 25, 2026): the descriptors'
+  // identity — which panels are open, which is active, and
+  // which entity/record each edit panel holds. It goes to the
+  // server with every prompt (the update resolver's world) and
+  // drives the executor's dedupe. The LIVE variant reads the
+  // store directly, so a directive sequence that opens a panel
+  // and then writes to it sees the panel it just opened.
+  const openPanels = openPanelInfos(panels, activePanelId);
+  const liveOpenPanels = () =>
+    openPanelInfos(selectPanels(store.getState()), selectActivePanelId(store.getState()));
 
   const applyResponse = async (response: AskResponse, confirmed: boolean) => {
     if (!response.configured) {
@@ -184,7 +191,7 @@ export function AskPanelBody(props: BodyProps): ReactElement {
       return;
     }
     const updatableBy = await loadUpdatableBy();
-    const applied = await applyAskResponse(response, { openPanels, role, updatableBy, confirmed });
+    const applied = await applyAskResponse(response, { openPanels: liveOpenPanels, role, updatableBy, confirmed });
     const lines = [...applied.lines];
     // The hands-free readout: a save's validation errors ride
     // the response as structured data; they join the log AND
@@ -201,7 +208,7 @@ export function AskPanelBody(props: BodyProps): ReactElement {
     }
     setLastReply(lines.join("\n"));
     setPendingServer(response.pendingConfirmation ?? null);
-    setHeldDirective(applied.heldDirective ?? null);
+    setHeldQueue(applied.heldQueue ?? null);
   };
 
   const toggleMic = () => {
@@ -263,7 +270,7 @@ export function AskPanelBody(props: BodyProps): ReactElement {
       // paths — a write it resolves to executes at once, never
       // queued.
       const response = await enqueueAskRun(() =>
-        postAsk({ prompt: text, role, image: attached, file: attachedFile }),
+        postAsk({ prompt: text, role, image: attached, file: attachedFile, panels: openPanels }),
       );
       await applyResponse(response, false);
     } catch (e) {
@@ -282,12 +289,13 @@ export function AskPanelBody(props: BodyProps): ReactElement {
       const heldImport = pendingServer.operation === "import" ? lastImportRef.current : null;
       const response = await enqueueAskRun(() =>
         heldImport
-          ? postAsk({ prompt: heldImport.prompt, role, confirmed: true, file: heldImport.file })
+          ? postAsk({ prompt: heldImport.prompt, role, confirmed: true, file: heldImport.file, panels: openPanels })
           : postAsk({
               prompt: "Confirmed — run the held update.",
               role,
               confirmed: true,
               confirmOperation: { operation: pendingServer.operation, parameters: pendingServer.parameters },
+              panels: openPanels,
             }),
       );
       setPendingServer(null);
@@ -301,19 +309,34 @@ export function AskPanelBody(props: BodyProps): ReactElement {
   };
 
   const confirmDirective = async () => {
-    if (!heldDirective || busy) return;
+    if (!heldQueue || busy) return;
     setBusy(true);
     try {
       const updatableBy = await loadUpdatableBy();
-      const outcome = await executeDirective(heldDirective, {
-        openPanels,
-        role,
-        updatableBy,
-        settings: (await loadAskDiscovery())?.settings ?? DEFAULT_ASK_SETTINGS,
-        confirmed: true,
-      });
-      setLog((l) => [...l, { who: "ask", text: outcome.text }]);
-      setHeldDirective(null);
+      const settings = (await loadAskDiscovery())?.settings ?? DEFAULT_ASK_SETTINGS;
+      // Resume the WHOLE queue in order (Dec 25, 2026): the
+      // held directive and everything that was queued behind
+      // it (a prefill, then its save) run confirmed, one by
+      // one; a fresh hold stops the resume again with the
+      // remainder still queued.
+      const texts: string[] = [];
+      let remaining: AskDirective[] | null = null;
+      for (let i = 0; i < heldQueue.length; i++) {
+        const outcome = await executeDirective(heldQueue[i], {
+          openPanels: liveOpenPanels(),
+          role,
+          updatableBy,
+          settings,
+          confirmed: true,
+        });
+        texts.push(outcome.text);
+        if (outcome.held) {
+          remaining = [outcome.held.directive, ...heldQueue.slice(i + 1)];
+          break;
+        }
+      }
+      setLog((l) => [...l, ...texts.map((text) => ({ who: "ask" as const, text }))]);
+      setHeldQueue(remaining);
     } finally {
       setBusy(false);
     }
@@ -493,7 +516,7 @@ export function AskPanelBody(props: BodyProps): ReactElement {
           </button>
         </div>
       )}
-      {heldDirective && (
+      {heldQueue && (
         <div className="ask-panel-pending">
           <p className="sub">A panel update is held by the confirmation gate.</p>
           <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void confirmDirective()}>

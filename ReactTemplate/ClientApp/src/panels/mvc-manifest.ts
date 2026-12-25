@@ -1,4 +1,5 @@
 import { handleMvcUnauthorized } from "./mvc-core";
+import { shellVisibilityFromConfig, type ShellVisibility } from "./shell-visibility";
 import { libraryLog } from "../store/log";
 
 // ------------------------------------------------ mvc manifest
@@ -258,6 +259,32 @@ export function parseMvcManifestWithProblem(
 let cachedManifest: MvcPanelManifest | null = null;
 let manifestRequest: Promise<MvcPanelManifest | null> | null = null;
 
+// ---------------------------------------------- shell visibility
+// The manifest document's "shell" member (Dec 25, 2026,
+// PanelHost 0.5.0): the host's "Shell" configuration section,
+// served by PanelsController alongside the entities — the
+// STARTUP visibility for the shell's five surfaces (Ask,
+// predefined, MVC, direct entity, charts; see
+// shell-visibility.ts). It is an ADDITIVE, OPTIONAL member: it
+// is not part of the validated entity contract (the manifest
+// version stays 1 — shells that do not know the member ignore
+// it, exactly as they ignore any unknown field), it is parsed
+// leniently (only an explicit false hides), and it is cached
+// separately from the manifest proper so the validated shape
+// above is untouched. Null until a manifest loads; the shell
+// treats null as "no startup config" (everything shown).
+
+let cachedShellVisibility: ShellVisibility | null = null;
+
+/** The startup shell visibility the loaded manifest declared,
+ * or null when no manifest has loaded (yet) or the document
+ * carried no usable "shell" member distinction — the value is
+ * fully normalized either way: a loaded manifest always yields
+ * a complete ShellVisibility (absent member = all shown). */
+export function mvcManifestShell(): ShellVisibility | null {
+  return cachedShellVisibility;
+}
+
 // ------------------------------------------- compatibility status
 // The startup compatibility check's outcome (Dec 24, 2026):
 // "loaded" (the manifest parsed, version supported), "fallback"
@@ -348,6 +375,14 @@ export function loadMvcManifest(
         const { manifest, problem } = parseMvcManifestWithProblem(data);
         if (manifest) {
           cachedManifest = manifest;
+          // The additive "shell" member rides the same document
+          // (see the shell-visibility note above): parsed from
+          // the raw document, leniently, only on a manifest that
+          // itself validated — an incompatible document's config
+          // is not trusted either.
+          cachedShellVisibility = shellVisibilityFromConfig(
+            (data as { shell?: unknown }).shell,
+          );
           manifestStatus = { state: "loaded", source, version: manifest.version };
           libraryLog(
             "manifest",
@@ -389,5 +424,6 @@ export function loadMvcManifest(
 export function resetMvcManifest(): void {
   cachedManifest = null;
   manifestRequest = null;
+  cachedShellVisibility = null;
   manifestStatus = { state: "not-loaded" };
 }

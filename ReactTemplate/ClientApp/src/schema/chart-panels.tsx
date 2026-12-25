@@ -200,7 +200,7 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
           )}
           <ChartView
             type={chartType}
-            segments={chartType === "bar" || chartType === "pie" ? segments : undefined}
+            segments={segments}
             points={chartType === "point" || chartType === "line" ? linePoints : undefined}
             title={spec.title}
           />

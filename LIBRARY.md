@@ -1,7 +1,11 @@
 # PanelHost Library — boundary, inclusion, upgrade
 
-**Library version: 0.3.0** (Dec 24, 2026 — the floating Ask panel,
-the default layout with schema chart panels, and title-bar tints;
+**Library version: 0.5.0** (Dec 25, 2026 — the shell
+visibility layer: Ask + every panel category shown/hidden at
+runtime and at startup; 0.4.0 was the Single layout mode, the
+Back button, and Close all panels; 0.3.1 was the Ask
+open-panel context round; 0.3.0 was the floating Ask panel, the
+default layout with schema chart panels, and title-bar tints;
 0.2.0 was the Ask layer; 0.1.0 was the MVC panel host + manifest).
 The version constant also lives in code:
 `PANELHOST_LIBRARY_VERSION` in `src/agent/ask-core.ts`.
@@ -68,13 +72,14 @@ through the seams listed under "What a host supplies".
 | `../Auth/EmployeeDirectory.cs` | The seeded employee store the sign-in identity maps to (name + role claims + the per-user default panel set). Production swap point: back `FindByAccount` with the host's real employee store. |
 | `../Schema/` (Phase 3, Dec 24, 2026) | The schema pipeline: `EntitySchema.cs` (the entity-document model — fields carry type, required, and `hasDefault` for database-filled columns), `SchemaIntrospector.cs` (EF→entity-JSON: information_schema → document, pure builder), `SchemaStore.cs` (the served document + its config-driven paths), `EntityMapping.cs` (mapping overrides over the document; validation), `SchemaRefresh.cs` (structure-wins merge with flagged overrides), `SchemaStartup.cs` (the opt-in startup refresh, `Schema:RefreshOnStartup`, default off), `DirectEntityService.cs` (master-detail reads/writes against the document), `SchemaController.cs` (`/Schema/Entities`, `/Schema/Data/{key}`). |
 | `../Support/PanelChangeHub.cs` (Phase 3) | The server→shell push: native WebSockets (no SignalR), notification-only (`{ entity, event }` in the manifest's changedEvent vocabulary). The EF repositories and the direct-entity service call `NotifyChanged` after a successful write; the endpoint is mapped in `Program.cs` at `/Panels/Events` behind the data-surface auth rule. |
+| `../Support/ShellSettings.cs` (0.5.0) | The startup shell VISIBILITY settings, bound from the host's `Shell` configuration section: `ShowAsk` / `ShowPredefined` / `ShowMvcPanels` / `ShowDirectEntity` / `ShowCharts`, all defaulting to true. `Controllers/PanelsController.cs` serves them on the manifest document as its additive `shell` member (manifest version stays 1); the shell seeds its visibility state from it. Visibility only — never an authorization input. |
 | `../Agent/RawSelect.cs` + `../Agent/AskImage.cs` + `../Agent/AskFile.cs` (Phase 3) | The Ask attachments: a raw SELECT prompt runs read-only on the PanelDb connection and returns a table (guard rejects writes/DDL/multi-statements; NO result cap); an image rides the prompt as IChatClient image content; an .xlsx/.docx is parsed server-side (ExcelDataReader / DocumentFormat.OpenXml) — content feeds the prompt as text, and an .xlsx with an import target maps rows onto an entity through the schema mapping and writes through the contract dispatcher under the gate. |
 | `../Controllers/ExportController.cs` + `../Support/OpenXmlExport.cs` + `../Support/PdfReport.cs` (Phase 3) | Server-side downloads: entity full-set .xlsx/.docx, Ask-table exports, and the chart report (xlsx: report sheet with a native Excel chart + summary, plus the data sheet; pdf: QuestPDF report with the chart drawn as SVG + summary + full list; docx: summary + list). Full data sets, no cap. |
 
 Host-side adapters that are NOT library (they bind the library to
 this host): `Controllers/AskController.cs`, `Controllers/AccountController.cs` (the test-user sign-in page — the production host replaces it at the swap point), the `AgentController`
 extension, the `Program.cs` registrations, `appsettings.json`'s
-`Ai`/`Ask` sections, and the repositories/view models the
+`Ai`/`Ask`/`Shell` sections, and the repositories/view models the
 dispatcher runs over.
 
 ### Shell half — `src/agent/`, parts of `src/panels/`, `src/store/`
@@ -92,6 +97,7 @@ dispatcher runs over.
 | `src/panels/mvc-bodies.tsx` | The generic master/edit Dockview bodies (fragment hosting, cache integration, Ask handle registration, processing overlay, the standard error state). |
 | `src/panels/diagnostics-core.ts` + `src/panels/diagnostics.tsx` | The diagnostics summary/render (pure) and the Diagnostics panel body. |
 | `src/panels/user-profile.ts` | The signed-in profile (`/Account/Me`): the employee's role + default panel set, and the launcher-section filtering by that set. |
+| `src/panels/shell-visibility.ts` (0.5.0) | The shell VISIBILITY layer's pure rules + module mirror: the five categories (ask / predefined / mvc / direct / charts — charts carved out of predefined for its own toggle), the descriptor→category classification, the startup-config normalization (`shellVisibilityFromConfig`), the launcher-section filter, and the hide rule's close target sets. The layout slice holds the state; `store.ts` mirrors it here for the module-level open paths. |
 | `src/store/panelDataSlice.ts` | The Redux fragment cache + per-panel loading flags. No record cap anywhere (Dec 24, 2026 correction — full result sets; rendering may page/stream, data is never truncated). |
 | `src/store/logSlice.ts` + `src/store/log.ts` | The library log (bounded ring buffer in Redux) and its write bridge (`libraryLog`). |
 | `src/store/refreshQueueSlice.ts` + `src/panels/refresh-queue.ts` (Phase 3) | The refresh queue: FIFO, concurrency cap 2, same-panel coalescing, per-panel status (`selectPanelStatus` / `panelStatusText`). Refreshes (reads) only — writes are never queued. |
@@ -147,12 +153,106 @@ panel bodies.
   sign-in remains available only where no MVC user is
   authenticated — the standalone shell and local/dev.
 
+### Shell behaviors (0.4.0, Dec 25, 2026)
+
+- **Single layout mode.** A fifth presentation mode beside
+  Tabbed / Docked / Stacked / Overlay (`LayoutMode` gains
+  `"single"`): exactly ONE docked panel open at a time. Any
+  open — a launcher click, an Ask open directive, any
+  programmatic open through the facade — closes the currently
+  open docked panel first (through the facade's one close
+  path, dirty guard included; a refused close holds the open)
+  and then opens the new one; opening the panel that is
+  already open just focuses it. Floating panels are exempt:
+  the Ask panel is never closed by a panel switch, and opening
+  it closes nothing. Switching INTO Single collapses the
+  layout to the active panel and PARKS the rest of the docked
+  set in the layout slice (`parkedPanels`, persisted with the
+  layout); switching back restores the parked set merged with
+  whatever the detour opened — a Single detour never destroys
+  another mode's panel set. On first load the default layout
+  applies as usual and collapses to its primary panel (the
+  Entries list). Like every mode, Single is the saved
+  (persisted) mode; the mobile presentation override still
+  applies (a narrow viewport presents tabbed).
+- **Back button.** The launcher carries a Back button above
+  the Layout menu. The layout slice keeps a navigation
+  history (`panelHistory`, capped at 20) of the docked panels
+  the user has OPENED — the binding records an entry on every
+  docked add; a focus is not an opening. Back goes to the
+  previous distinct panel: focused when it is still open,
+  reopened from its stored descriptor when a Single-mode
+  switch or a close took it away (the reopen follows the
+  current mode's open rules). Taking Back trims the history
+  to the target, so repeated Backs walk backwards instead of
+  toggling. With nowhere to go back to, the button renders
+  disabled. Reset layout clears the history.
+- **Close all panels.** The layout menu's Close all panels
+  item runs the facade's `closeAllDockedPanels`: every DOCKED
+  panel closes through the one close path, in open order;
+  floating panels (the Ask panel) are NOT closed — they are
+  not part of the docked layout it clears. Works in every
+  mode.
+
+### Shell behaviors (0.5.0, Dec 25, 2026)
+
+- **Shell visibility (Ask + panel categories), at runtime and
+  at startup.** The shell's five surfaces — **Ask**, the
+  **predefined** panels, the **MVC** panels, the **direct
+  entity** panels, and the **chart** panels (their own toggle,
+  carved out of predefined) — can each be shown or hidden two
+  ways. AT STARTUP, the host's `Shell` configuration section
+  (`ShellSettings`: `ShowAsk` / `ShowPredefined` /
+  `ShowMvcPanels` / `ShowDirectEntity` / `ShowCharts`, all
+  defaulting to true) sets the initial visibility; the server
+  serves it on the manifest document as the additive `shell`
+  member (the manifest version stays 1; a member only an
+  explicit false can hide through, and a missing member means
+  all shown), and the launcher seeds it into the layout
+  slice's visibility state when the manifest lands. AT
+  RUNTIME, the layout menu carries one small checkbox per
+  category ("Show: …"): toggling overrides the startup value
+  live and persists per user with the layout (redux-persist,
+  the layout slice), and from the first toggle on, the
+  startup seed no longer applies — the same "config until
+  the user changes it" rule the layout itself follows. The
+  checkboxes are not navigation picks: the menu stays open
+  across flips, and a toggle never touches the persisted
+  layout envelope or the arrangement — **no flicker**, by
+  construction; the only envelope changes a hide produces
+  are the closes themselves, through the normal close path.
+- **Hide semantics.** Hiding a category removes its launcher
+  entries and closes its currently open panels through the
+  facade's one close path (the unsaved-edits guard applies
+  exactly as for a manual close). Hiding Ask closes the
+  floating panel, removes the floating Ask button, and makes
+  Ask's directives no-ops. Hiding Direct Entity leaves the
+  Entity Diagram panel itself in place; its direct-panel
+  open action is disabled (and the openers refuse the open).
+  Every open path respects the state — the launcher entries,
+  the typed openers, the schema openers, the ER diagram, and
+  the Ask executor (whose refused opens answer with a
+  plain-words outcome, never a false "Opened …"). Showing a
+  category restores its launcher entries; panels that were
+  open are NOT auto-reopened.
+- **Visibility is not authorization.** This layer decides
+  only what the shell shows and offers to open. The seeded
+  per-user panel sets (`PanelHostAuth`, served via
+  `/Account/Me`) remain the authority for what a user MAY
+  open: a panel outside the user's set stays unopenable
+  however the toggles stand, and hiding a category changes
+  nothing about sign-in, roles, or the Ask confirmation
+  gate.
+
 ## What a host supplies
 
 1. **Configuration** — the `Ai` section (`Provider`/`Endpoint`/
    `Model`/`ApiKey`), the `Ask` section
    (`RequireConfirmationForUpdates`, `ConfirmerRole`,
-   `SaveConfirmationDialog`, `Surface`), and the `Auth` section
+   `SaveConfirmationDialog`, `Surface`), the `Shell` section
+   (`ShowAsk`, `ShowPredefined`, `ShowMvcPanels`,
+   `ShowDirectEntity`, `ShowCharts` — the startup shell
+   visibility, 0.5.0; omitting it shows everything), and the `Auth` section
    (`Mode`: cookie/windows/none) in the host's configuration.
    The reference host commits `Ai:Provider = "stub"` as its
    default, so Ask answers through the scripted demo client

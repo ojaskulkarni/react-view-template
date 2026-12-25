@@ -395,7 +395,7 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
           {view === "chart" ? (
             <ChartView
               type={chartType}
-              segments={chartType === "bar" || chartType === "pie" ? segments : undefined}
+              segments={chartType === "point" ? undefined : segments}
               points={chartType === "point" ? points : chartType === "line" ? linePoints : undefined}
               title={`${entity.title} by ${groupField}`}
             />

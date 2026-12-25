@@ -91,7 +91,7 @@ import { askSurfaceMode, type AskSurfaceMode } from "./agent/ask-core";
 import { identityLabel, isContact, issueServerToken } from "./auth/claims";
 import { loadCurrentUserProfile } from "./panels/user-profile";
 import { selectClaims, signedIn } from "./store/authSlice";
-import { MOBILE_BREAKPOINT_PX, selectLauncherPlacement, selectPanels } from "./store/layoutSlice";
+import { MOBILE_BREAKPOINT_PX, selectLauncherPlacement, selectPanels, selectShellVisibility } from "./store/layoutSlice";
 import {
   launcherDrawerChanged,
   launcherDrawerMoved,
@@ -118,6 +118,15 @@ export default function App(): ReactElement {
   // Ask discovery fetch; until it lands the button shows (the
   // default surface is "shown").
   const askPanelOpen = useAppSelector((s) => selectPanels(s).some((p) => p.id === ASK_PANEL_DESCRIPTOR.id));
+  // The runtime Ask VISIBILITY toggle (Dec 25, 2026): the
+  // layout menu's "Show: Ask" checkbox (the layout slice's
+  // visibility state, seeded from the host's Shell config).
+  // Hidden ⇒ no button — and the toggle's hide already closed
+  // the panel itself (the launcher's close pass), so Ask is
+  // simply absent until it is shown again. Independent of the
+  // server-side Ask Surface setting below: either one hides
+  // the button.
+  const askShown = useAppSelector((s) => selectShellVisibility(s).ask);
   const [askSurface, setAskSurface] = useState<AskSurfaceMode>("shown");
   useEffect(() => {
     let live = true;
@@ -317,7 +326,7 @@ export default function App(): ReactElement {
             )}
           </>
         )}
-        {!contactBlocked && !askPanelOpen && askSurface !== "hidden" && (
+        {!contactBlocked && !askPanelOpen && askSurface !== "hidden" && askShown && (
           <button
             type="button"
             className="ask-fab"

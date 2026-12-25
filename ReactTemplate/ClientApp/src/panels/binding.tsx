@@ -86,12 +86,15 @@ import {
   nextMaximizeCorrection,
   panelIdsForCloseAll,
   panelAddPlacement,
+  panelIdsForCloseDocked,
   panelIdsForCloseOthers,
+  panelIdsToCloseForSingleOpen,
   parseDockviewLayout,
   remaximizedRequest,
   restoredFloatingGeometry,
   serializeDockviewLayout,
   sessionRestoreGeometry,
+  splitPanelsForSingleMode,
   viewPanelAction,
   type DesktopArea,
   type DockviewLayoutEnvelope,
@@ -105,6 +108,7 @@ import { facadeRef as sharedFacadeRef, isPanelDirty, setPanelDirty } from "./fac
 import {
   PANEL_REGISTRY,
   layoutChanged,
+  panelHistoryPushed,
   selectArrangementRequest,
   selectEffectiveLayoutMode,
   selectEnvelope,
@@ -519,6 +523,14 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     return { id: panel.id, kind: "panel", title: panel.title };
   };
 
+  /** Whether a live engine panel is a FLOATING one (the Ask
+   * panel): the descriptor lookup's answer, for callers holding
+   * a framework panel (whose title may be absent) rather than
+   * a descriptor. The single-mode replace rule and Close all
+   * panels key their exemptions on this. */
+  const floatingOf = (panel: { id: string; title?: string }): boolean =>
+    descriptorFor({ id: panel.id, title: panel.title ?? panel.id }).floating === true;
+
   const syncLayout = () => {
     const facade = facadeRef.current;
     if (!facade) return;
@@ -554,6 +566,31 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
         libraryLog("panel", `Focused panel ${descriptor.id} ("${descriptor.title}").`);
         return { action: "focused", panelId: descriptor.id };
       }
+      // SINGLE mode (Dec 25, 2026): one docked panel at a time —
+      // before the new panel is added, every other DOCKED panel
+      // closes through the ONE close path below (closePanel: the
+      // dirty guard, the maximize-session cleanup, and the
+      // per-panel activity entries all apply exactly as for a
+      // manual close). The engine's pure rule names the targets:
+      // empty outside single mode, and empty for a floating
+      // descriptor — the Ask panel opens over the docked panel
+      // and closes nothing, and nothing closes it. A close the
+      // dirty guard REFUSES aborts the open: the panel that
+      // stayed becomes active and the open reports as a focus
+      // of it — the user's unsaved edits outrank the switch.
+      for (const id of panelIdsToCloseForSingleOpen(
+        api.panels.map((p) => ({ id: p.id, floating: floatingOf(p) })),
+        descriptor,
+        layoutModeRef.current,
+      )) {
+        if (!closePanel(id)) {
+          api.getPanel(id)?.api.setActive();
+          zOrderRef.current = bringPanelToFront(zOrderRef.current, id);
+          syncLayout();
+          libraryLog("panel", `Opening ${descriptor.id} in single mode held: ${id} stayed open.`);
+          return { action: "focused", panelId: id };
+        }
+      }
       // The layout mode governs panels opened after startup too
       // (SPEC): tabbed → no position, so the panel stacks as a
       // tab in the active group; docked → its own docked group,
@@ -585,6 +622,13 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
       zOrderRef.current = bringPanelToFront(zOrderRef.current, descriptor.id);
       syncLayout();
       libraryLog("panel", `Opened panel ${descriptor.id} ("${descriptor.title}").`);
+      // Navigation history (Dec 25, 2026): an OPENED docked
+      // panel is a Back stop — the launcher's Back button walks
+      // the layout slice's panelHistory back to it. Only adds
+      // land here (a focus never reaches this code), and
+      // floating panels are not navigation stops (the slice's
+      // helper enforces that too).
+      if (!descriptor.floating) dispatch(panelHistoryPushed(descriptor));
       return { action: "added", panelId: descriptor.id };
     };
 
@@ -637,6 +681,16 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
         const targets = panelIdsForCloseOthers(
           api.panels.map((p) => p.id),
           keepPanelId,
+        );
+        return targets.filter((id) => closePanel(id));
+      },
+      closeAllDockedPanels: () => {
+        // The layout menu's Close all panels (Dec 25, 2026):
+        // every DOCKED panel through the one close path;
+        // floating panels (the Ask panel) are exempt — the
+        // engine's target set decides from the descriptors.
+        const targets = panelIdsForCloseDocked(
+          api.panels.map((p) => ({ id: p.id, floating: floatingOf(p) })),
         );
         return targets.filter((id) => closePanel(id));
       },
@@ -712,8 +766,25 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
    * group and floats over the surface (cascade offsets). */
   const buildFromPanels = (api: DockviewApi, list: readonly ViewPanelDescriptor[]) => {
     api.clear();
-    descriptorsRef.current = new Map(list.map((d) => [d.id, d]));
-    list.forEach((descriptor, index) => {
+    // SINGLE mode (Dec 25, 2026): a build in single mode can
+    // only ever produce the ONE docked panel (plus floating
+    // panels) — whatever list a restore, a reset, or a mode
+    // rebuild hands in collapses through the engine's split,
+    // the same collapse the mode switch applied to the
+    // envelope. The slice's collapse is the primary mechanism;
+    // this is the second line of defense, so no build path can
+    // put two docked panels on the surface in single mode. The
+    // explicit Dock build counts floating descriptors as
+    // docked (it docks them on purpose), so for that one build
+    // the Ask panel takes part in the one-panel rule too.
+    const built =
+      layoutModeRef.current === "single"
+        ? splitPanelsForSingleMode(list, envelopeRef.current.activePanelId, {
+            countFloatingAsDocked: dockBuildRef.current,
+          }).kept
+        : list;
+    descriptorsRef.current = new Map(built.map((d) => [d.id, d]));
+    built.forEach((descriptor, index) => {
       if (descriptor.floating && !dockBuildRef.current) {
         // Floating descriptors (the Ask panel) float on every
         // build — restore, reset, mode rebuild — except the
@@ -733,7 +804,7 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
           component: PANEL_ENGINE.contentComponent,
           title: descriptor.title,
           params: { descriptor } satisfies ViewPanelParams,
-          position: { direction: "below", referencePanel: list[index - 1].id },
+          position: { direction: "below", referencePanel: built[index - 1].id },
         });
         return;
       }
@@ -743,13 +814,13 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
           component: PANEL_ENGINE.contentComponent,
           title: descriptor.title,
           params: { descriptor } satisfies ViewPanelParams,
-          position: { direction: "right", referencePanel: list[index - 1].id },
+          position: { direction: "right", referencePanel: built[index - 1].id },
         });
         floatPanelGroup(api, descriptor.id, index - 1);
         return;
       }
       const pos = layoutModeRef.current === "docked" ? dockedPanelPosition(index) : null;
-      const reference = pos ? list[pos.referenceIndex] : undefined;
+      const reference = pos ? built[pos.referenceIndex] : undefined;
       api.addPanel({
         id: descriptor.id,
         component: PANEL_ENGINE.contentComponent,
@@ -761,8 +832,8 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
       });
     });
     const active = envelopeRef.current.activePanelId;
-    if (active && list.some((d) => d.id === active)) api.getPanel(active)?.api.setActive();
-    zOrderRef.current = list.map((d) => d.id);
+    if (active && built.some((d) => d.id === active)) api.getPanel(active)?.api.setActive();
+    zOrderRef.current = built.map((d) => d.id);
     builtModeRef.current = layoutModeRef.current;
   };
 
@@ -772,7 +843,14 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     const parsed = parseDockviewLayout(JSON.stringify(env));
     const target = parsed.envelope;
     descriptorsRef.current = new Map(target.panels.map((d) => [d.id, d]));
-    if (target.dockview != null && !parsed.reset) {
+    // SINGLE mode (Dec 25, 2026) never restores a saved
+    // arrangement as-is: the envelope a single-mode session
+    // saves already holds just the one docked panel, but a
+    // payload written any other way (an older version, a hand
+    // edit) must not put two docked panels back on the surface
+    // — the build below rebuilds from the descriptors and
+    // collapses like every single-mode build.
+    if (target.dockview != null && !parsed.reset && layoutModeRef.current !== "single") {
       try {
         api.fromJSON(target.dockview as SerializedDockview);
         zOrderRef.current = bringPanelToFront(

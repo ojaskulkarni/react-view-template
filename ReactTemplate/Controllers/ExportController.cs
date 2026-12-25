@@ -120,8 +120,14 @@ public sealed class ExportController(SchemaStore store, DirectEntityService data
                     OpenXmlExport.BuildTableXlsx(columns, rows),
                     OpenXmlExport.XlsxContentType, $"{fileStem}.xlsx");
             case "docx":
+                // Chart reports embed the chart itself as an
+                // image with the summary (Dec 25, 2026) — the
+                // document previously carried no chart at all.
                 return File(
-                    OpenXmlExport.BuildReportDocx(title, summary, columns, rows),
+                    OpenXmlExport.BuildReportDocx(title, summary, columns, rows,
+                        groups is { Count: > 0 }
+                            ? ChartImage.BuildChartPng(chartType ?? "bar", groups)
+                            : null),
                     OpenXmlExport.DocxContentType, $"{fileStem}.docx");
             case "pdf":
                 return File(

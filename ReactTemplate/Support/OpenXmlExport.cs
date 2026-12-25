@@ -4,6 +4,8 @@ using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using W = DocumentFormat.OpenXml.Wordprocessing;
 using A = DocumentFormat.OpenXml.Drawing;
+using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
+using WP = DocumentFormat.OpenXml.Drawing.Wordprocessing;
 using C = DocumentFormat.OpenXml.Drawing.Charts;
 using Xdr = DocumentFormat.OpenXml.Drawing.Spreadsheet;
 using SpreadsheetCell = DocumentFormat.OpenXml.Spreadsheet.Cell;
@@ -228,8 +230,14 @@ public static class OpenXmlExport
                 {
                     NonVisualGraphicFrameProperties = new Xdr.NonVisualGraphicFrameProperties(
                         new Xdr.NonVisualDrawingProperties { Id = 2, Name = "Chart 1" },
-                        new Xdr.NonVisualGraphicFrameDrawingProperties(),
-                        new A.GraphicFrameLocks { NoGrouping = true }),
+                        new Xdr.NonVisualGraphicFrameDrawingProperties(
+                            new A.GraphicFrameLocks { NoGrouping = true })),
+                    // xfrm is REQUIRED inside a graphic frame
+                    // (before <a:graphic>); the anchor below is
+                    // what positions the chart on the sheet.
+                    Transform = new Xdr.Transform(
+                        new A.Offset { X = 0, Y = 0 },
+                        new A.Extents { Cx = 6096000, Cy = 3810000 }),
                     Graphic = new A.Graphic(new A.GraphicData(
                         new C.ChartReference { Id = drawingsPart.GetIdOfPart(chartPart) })
                     { Uri = "http://schemas.openxmlformats.org/drawingml/2006/chart" }),
@@ -238,7 +246,10 @@ public static class OpenXmlExport
                     new Xdr.TwoCellAnchor(
                         new Xdr.FromMarker(new Xdr.ColumnId("0"), new Xdr.ColumnOffset("0"), new Xdr.RowId((groupLastRow + 2).ToString()), new Xdr.RowOffset("0")),
                         new Xdr.ToMarker(new Xdr.ColumnId("10"), new Xdr.ColumnOffset("0"), new Xdr.RowId((groupLastRow + 22).ToString()), new Xdr.RowOffset("0")),
-                        graphicFrame));
+                        graphicFrame,
+                        // clientData is REQUIRED as the last
+                        // child of a two-cell anchor.
+                        new Xdr.ClientData()));
                 reportSheet.Save();
             }
 
@@ -259,26 +270,28 @@ public static class OpenXmlExport
     private static C.ChartSpace BuildChartSpace(
         string title, string chartType, uint firstRow, uint lastRow)
     {
-        var categories = new C.CategoryAxisData
+        // The category/value references are built by factories,
+        // never shared instances: an OpenXML element can sit in
+        // exactly ONE tree, so handing the same <c:cat>/<c:val>
+        // to a second series constructor throws ("part of a
+        // tree") — the Dec 25, 2026 bug that made line/point/
+        // pie chart reports fail outright.
+        C.CategoryAxisData MakeCategories() => new()
         {
             StringReference = new C.StringReference
             {
                 Formula = new C.Formula($"Report!$A${firstRow}:$A${lastRow}"),
             },
         };
-        var values = new C.Values
+        C.Values MakeValues() => new()
         {
             NumberReference = new C.NumberReference
             {
                 Formula = new C.Formula($"Report!$B${firstRow}:$B${lastRow}"),
             },
         };
-        var series = new C.BarChartSeries(
-            new C.Index { Val = 0 },
-            new C.Order { Val = 0 },
-            new C.SeriesText(new C.StringReference { Formula = new C.Formula($"Report!$B${firstRow - 1}") }),
-            categories,
-            values);
+        C.SeriesText MakeSeriesText() => new(
+            new C.StringReference { Formula = new C.Formula($"Report!$B${firstRow - 1}") });
 
         C.PlotArea plotArea;
         var normalized = (chartType ?? "bar").Trim().ToLowerInvariant();
@@ -289,8 +302,8 @@ public static class OpenXmlExport
                 new C.PieChartSeries(
                     new C.Index { Val = 0 },
                     new C.Order { Val = 0 },
-                    new C.SeriesText(new C.StringReference { Formula = new C.Formula($"Report!$B${firstRow - 1}") }),
-                    categories, values));
+                    MakeSeriesText(),
+                    MakeCategories(), MakeValues()));
             plotArea = new C.PlotArea(new C.Layout(), pie);
         }
         else if (normalized == "line" || normalized == "point")
@@ -298,13 +311,19 @@ public static class OpenXmlExport
             var lineSeries = new C.LineChartSeries(
                 new C.Index { Val = 0 },
                 new C.Order { Val = 0 },
-                new C.SeriesText(new C.StringReference { Formula = new C.Formula($"Report!$B${firstRow - 1}") }),
+                MakeSeriesText(),
                 new C.Marker(new C.Symbol { Val = normalized == "point" ? C.MarkerStyleValues.Circle : C.MarkerStyleValues.None }),
-                categories, values,
+                MakeCategories(), MakeValues(),
                 new C.Smooth { Val = false });
             plotArea = new C.PlotArea(
                 new C.Layout(),
-                new C.LineChart(new C.Grouping { Val = C.GroupingValues.Standard }, lineSeries),
+                new C.LineChart(
+                    new C.Grouping { Val = C.GroupingValues.Standard }, lineSeries,
+                    // axId pair (cat, val) — REQUIRED children
+                    // of every axis chart group; without them
+                    // Excel repairs the workbook (Dec 25, 2026).
+                    new C.AxisId { Val = 1_111_111 },
+                    new C.AxisId { Val = 2_222_222 }),
                 new C.CategoryAxis(
                     new C.AxisId { Val = 1_111_111 },
                     new C.Scaling(new C.Orientation { Val = C.OrientationValues.MinMax }),
@@ -319,13 +338,24 @@ public static class OpenXmlExport
         }
         else
         {
+            var series = new C.BarChartSeries(
+                new C.Index { Val = 0 },
+                new C.Order { Val = 0 },
+                MakeSeriesText(),
+                MakeCategories(),
+                MakeValues());
             plotArea = new C.PlotArea(
                 new C.Layout(),
                 new C.BarChart(
                     new C.BarDirection { Val = C.BarDirectionValues.Column },
                     new C.BarGrouping { Val = C.BarGroupingValues.Clustered },
                     series,
-                    new C.GapWidth { Val = 150 }),
+                    new C.GapWidth { Val = 150 },
+                    // axId pair (cat, val) — REQUIRED children
+                    // of every axis chart group; without them
+                    // Excel repairs the workbook (Dec 25, 2026).
+                    new C.AxisId { Val = 1_111_111 },
+                    new C.AxisId { Val = 2_222_222 }),
                 new C.CategoryAxis(
                     new C.AxisId { Val = 1_111_111 },
                     new C.Scaling(new C.Orientation { Val = C.OrientationValues.MinMax }),
@@ -341,11 +371,15 @@ public static class OpenXmlExport
 
         var chart = new C.Chart(
             new C.Title(
-                new C.RichText(
-                    new A.BodyProperties(),
-                    new A.ListStyle(),
-                    new A.Paragraph(new A.ParagraphProperties(new A.DefaultRunProperties()),
-                        new A.Run(new A.RunProperties { Language = "en-US" }, new A.Text(title)))),
+                // The rich text sits inside <c:tx> (ChartText);
+                // a bare <c:rich> under <c:title> is schema-
+                // invalid and Excel repairs it (Dec 25, 2026).
+                new C.ChartText(
+                    new C.RichText(
+                        new A.BodyProperties(),
+                        new A.ListStyle(),
+                        new A.Paragraph(new A.ParagraphProperties(new A.DefaultRunProperties()),
+                            new A.Run(new A.RunProperties { Language = "en-US" }, new A.Text(title))))),
                 new C.Overlay { Val = false }),
             new C.AutoTitleDeleted { Val = false },
             plotArea,
@@ -367,12 +401,15 @@ public static class OpenXmlExport
     // ------------------------------------------------------------ docx
 
     /// <summary>A report-style Word document: title, summary
-    /// lines, then the full table.</summary>
+    /// lines, the chart image (chart reports only — Dec 25,
+    /// 2026: the chart itself, embedded as a PNG with the
+    /// summary, before the table), then the full table.</summary>
     public static byte[] BuildReportDocx(
         string title,
         IReadOnlyList<string> summaryLines,
         IReadOnlyList<string> columns,
-        IReadOnlyList<IReadOnlyList<object?>> rows)
+        IReadOnlyList<IReadOnlyList<object?>> rows,
+        byte[]? chartPng = null)
     {
         using var output = new MemoryStream();
         using (var doc = WordprocessingDocument.Create(output, WordprocessingDocumentType.Document))
@@ -387,6 +424,38 @@ public static class OpenXmlExport
             {
                 body.Append(new W.Paragraph(new W.Run(new W.Text(line) { Space = SpaceProcessingModeValues.Preserve })));
             }
+            if (chartPng is not null)
+            {
+                var imagePart = main.AddImagePart(ImagePartType.Png);
+                using (var stream = new MemoryStream(chartPng))
+                    imagePart.FeedData(stream);
+                var (pxWidth, pxHeight) = ChartImage.PngSize(chartPng);
+                const long cx = 5943600; // 6.5" in EMUs — the text width
+                var cy = pxWidth > 0 ? cx * pxHeight / pxWidth : cx / 3;
+                body.Append(new W.Paragraph(new W.Run(new W.Drawing(
+                    new WP.Inline(
+                        new WP.Extent { Cx = cx, Cy = cy },
+                        new WP.EffectExtent { LeftEdge = 0, TopEdge = 0, RightEdge = 0, BottomEdge = 0 },
+                        new WP.DocProperties { Id = 1, Name = "Chart" },
+                        new WP.NonVisualGraphicFrameDrawingProperties(
+                            new A.GraphicFrameLocks { NoChangeAspect = true }),
+                        new A.Graphic(new A.GraphicData(
+                            new PIC.Picture(
+                                new PIC.NonVisualPictureProperties(
+                                    new PIC.NonVisualDrawingProperties { Id = 1, Name = "chart.png" },
+                                    new PIC.NonVisualPictureDrawingProperties()),
+                                new PIC.BlipFill(
+                                    new A.Blip { Embed = main.GetIdOfPart(imagePart) },
+                                    new A.Stretch(new A.FillRectangle())),
+                                new PIC.ShapeProperties(
+                                    new A.Transform2D(
+                                        new A.Offset { X = 0, Y = 0 },
+                                        new A.Extents { Cx = cx, Cy = cy }),
+                                    new A.PresetGeometry(new A.AdjustValueList())
+                                    { Preset = A.ShapeTypeValues.Rectangle })))
+                        { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }))
+                    { DistanceFromTop = 0, DistanceFromBottom = 0, DistanceFromLeft = 0, DistanceFromRight = 0 }))));
+            }
             var table = new WordTable(
                 new W.TableProperties(
                     new W.TableBorders(
@@ -396,6 +465,22 @@ public static class OpenXmlExport
                         new W.RightBorder { Val = W.BorderValues.Single, Size = 4 },
                         new W.InsideHorizontalBorder { Val = W.BorderValues.Single, Size = 4 },
                         new W.InsideVerticalBorder { Val = W.BorderValues.Single, Size = 4 })));
+            // tblGrid is REQUIRED between tblPr and the first
+            // row (CT_Tbl: tblPr, tblGrid, tr*) — without it
+            // the document is schema-invalid (Dec 25, 2026).
+            if (columns.Count > 0)
+            {
+                var grid = new W.TableGrid();
+                var perColumn = 9360 / columns.Count;
+                for (var c = 0; c < columns.Count; c++)
+                {
+                    var width = c == columns.Count - 1
+                        ? 9360 - perColumn * (columns.Count - 1)
+                        : perColumn;
+                    grid.Append(new W.GridColumn { Width = width.ToString() });
+                }
+                table.Append(grid);
+            }
             var headerRow = new W.TableRow();
             foreach (var column in columns)
             {

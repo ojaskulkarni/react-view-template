@@ -30,11 +30,33 @@
 //   4. Layout — the ONE layout overlay menu, carried on the
 //      launcher: Dock (rebuild the open panels fully docked,
 //      dropping floating groups), Reset layout (restore the
-//      startup config), and the layout mode switch — Tabbed /
-//      Docked / Stacked / Overlay (Dec 24, 2026: stacked and
-//      overlay are the Dashboard Template's other modes, ported;
-//      the mode also governs panels opened after startup). On a
-//      mobile viewport only Tabbed is rendered: the presentation
+//      startup config), Close all panels (every DOCKED panel
+//      through the facade's closeAllDockedPanels — the floating
+//      Ask panel is not the docked layout's to close), the
+//      layout mode switch — Tabbed / Docked / Stacked / Overlay
+//      (Dec 24, 2026: stacked and overlay are the Dashboard
+//      Template's other modes, ported) and Single (Dec 25,
+//      2026: one docked panel at a time — an open replaces the
+//      panel that was open; the mode also governs panels opened
+//      after startup) — and, below a second separator, the
+//      VISIBILITY checkboxes (Dec 25, 2026, PanelHost 0.5.0):
+//      one per shell surface (Ask / Predefined / MVC / Direct
+//      entity / Charts), toggling the layout slice's visibility
+//      state. A checkbox is NOT a navigation pick — the menu
+//      stays open across flips, and a hide closes the
+//      category's open panels through the facade's one close
+//      path (shell-visibility.ts carries the rules). The
+//      sections above render through the same visibility
+//      filter, and the manifest load below seeds the state
+//      from the host's startup "Shell" configuration until the
+//      user's first toggle. Above the menu sits the Back button
+//      (Dec 25, 2026): it walks the layout slice's navigation
+//      history (panelHistory) to the previous distinct panel —
+//      focusing it when it is still open, reopening it when a
+//      Single-mode switch or a close took it away — and renders
+//      disabled when there is nowhere to go back to. Back is
+//      what makes Single navigable. On a mobile viewport only
+//      Tabbed is rendered among the modes: the presentation
 //      there is always tabbed (layoutSlice's
 //      effectiveLayoutMode), so the other items would promise a
 //      switch the shell cannot show.
@@ -62,16 +84,28 @@ import { launcherRelatedEntries, launcherSections, mvcBaseUrl } from "./mvc-core
 import { getEntitySchema } from "../schema/entity-schema";
 import { relatedEntriesForPanelKey } from "../schema/related-entities";
 import { openSchemaEntity } from "../schema/schema-openers";
-import { loadMvcManifest, manifestStatusMessage, mvcManifestStatus } from "./mvc-manifest";
+import { loadMvcManifest, manifestStatusMessage, mvcManifestShell, mvcManifestStatus } from "./mvc-manifest";
+import {
+  SHELL_CATEGORIES,
+  SHELL_CATEGORY_LABELS,
+  filterSectionsByVisibility,
+  panelIdsToCloseForHiddenCategory,
+  type ShellCategory,
+} from "./shell-visibility";
 import { launcherSectionsForUser, loadCurrentUserProfile, signOutOfServer } from "./user-profile";
 import { openMvcEntityEdit, openMvcMaster } from "./openers";
 import {
   dockAllRequested,
   layoutModeChanged,
   layoutReset,
+  panelHistoryNavigated,
   selectActivePanelId,
+  selectBackTarget,
   selectLayoutMode,
   selectPanels,
+  selectShellVisibility,
+  shellVisibilityChanged,
+  shellVisibilitySeeded,
 } from "../store/layoutSlice";
 import { selectClaims, signedIn, signedOut } from "../store/authSlice";
 import { selectViewportMobile } from "../store/uiSlice";
@@ -174,6 +208,7 @@ export function Launcher(props: LauncherProps): ReactElement {
   const activePanelId = useAppSelector(selectActivePanelId);
   const layoutMode = useAppSelector(selectLayoutMode);
   const viewportMobile = useAppSelector(selectViewportMobile);
+  const visibility = useAppSelector(selectShellVisibility);
   const openEntries = openViewEntriesFromPanels(panels, activePanelId);
   const { menuOpen, onMenuOpenChange } = props;
 
@@ -185,7 +220,16 @@ export function Launcher(props: LauncherProps): ReactElement {
   useEffect(() => {
     let live = true;
     void loadMvcManifest(mvcBaseUrl()).then(() => {
-      if (live) setSections(launcherSectionsForUser());
+      if (!live) return;
+      setSections(launcherSectionsForUser());
+      // The STARTUP shell visibility (Dec 25, 2026): the
+      // manifest document's "shell" member — the host's "Shell"
+      // configuration — seeds the layout slice's visibility.
+      // The seed applies only until the user's first runtime
+      // toggle (the slice enforces it); a manifest that never
+      // loaded seeds nothing and everything stays shown.
+      const shell = mvcManifestShell();
+      if (shell) dispatch(shellVisibilitySeeded(shell));
     });
     // The signed-in user's panel set shapes the sections too:
     // when the profile lands, re-derive through it (a regular
@@ -208,6 +252,15 @@ export function Launcher(props: LauncherProps): ReactElement {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [menuOpen, onMenuOpenChange]);
 
+  // The sections as SHOWN (Dec 25, 2026): the user-profile
+  // filter shaped `sections`; the shell VISIBILITY filter
+  // (shell-visibility.ts) removes the hidden categories'
+  // entries on top of it. The two filters are independent
+  // layers — the profile set says what this user MAY open
+  // (PanelHostAuth's authority), visibility says what the
+  // shell currently shows.
+  const visibleSections = filterSectionsByVisibility(sections, visibility);
+
   const openOrFocus = (panel: { id: string; title: string }) => {
     props.engineRef.current?.openPanel({ id: panel.id, title: panel.title });
     props.onNavigate?.();
@@ -228,12 +281,17 @@ export function Launcher(props: LauncherProps): ReactElement {
   // the same active panel's entity in the canonical schema —
   // relations in both directions, including entities the MVC
   // manifest does not host (they open as direct entity panels).
-  // Pure selection lives in schema/related-entities.ts.
+  // Pure selection lives in schema/related-entities.ts. The
+  // VISIBILITY filter (Dec 25, 2026) drops the entries whose
+  // open target's category is hidden — an MVC entry while MVC
+  // is hidden, a direct entry while Direct Entity is hidden —
+  // so the block never offers an open the shell has turned off
+  // (the openers no-op those opens as the second line).
   const activePanel = panels.find((p) => p.id === activePanelId);
   const schemaRelatedEntries = relatedEntriesForPanelKey(
     getEntitySchema(),
     activePanel?.recordKind ?? activePanel?.panelId,
-  );
+  ).filter((entry) => (entry.mvcEntity ? visibility.mvc : visibility.direct));
   const openSchemaRelated = (entityKey: string) => {
     openSchemaEntity(getEntitySchema(), entityKey);
     props.onNavigate?.();
@@ -242,13 +300,57 @@ export function Launcher(props: LauncherProps): ReactElement {
     props.engineRef.current?.focusPanel(panelId);
     props.onNavigate?.();
   };
+  // Back (Dec 25, 2026): the target comes from the layout
+  // slice's history selector (the previous distinct panel, or
+  // null — the button's disabled state). Taking it trims the
+  // history to the target FIRST (panelHistoryNavigated), then
+  // the facade focuses the target when it is still open or
+  // reopens it from its stored descriptor when it is not — in
+  // single mode the reopen goes through the mode's replace
+  // rule like any open, and the binding's history push for the
+  // add dedupes against the trimmed history, so the target
+  // stays the last entry either way.
+  const backTarget = useAppSelector(selectBackTarget);
+  const goBack = () => {
+    const facade = props.engineRef.current;
+    if (!backTarget || !facade) return;
+    dispatch(panelHistoryNavigated(backTarget.id));
+    if (panels.some((p) => p.id === backTarget.id)) facade.focusPanel(backTarget.id);
+    else facade.openPanel(backTarget);
+    props.onNavigate?.();
+  };
+  // A visibility toggle (Dec 25, 2026 — the layout menu's
+  // checkboxes): flip the category's flag in the layout slice
+  // (which also marks the state user-set, so the startup seed
+  // stops applying), and on a HIDE close the category's open
+  // panels through the facade's one close path — the pure rule
+  // in shell-visibility.ts names the targets, the dirty guard
+  // applies exactly as for a manual close. Deliberately NOT a
+  // navigation pick: the menu STAYS OPEN (toggling is a
+  // multi-flip act) and onNavigate is not called, and nothing
+  // here touches the envelope or the arrangement — a toggle
+  // never rebuilds the layout (the no-flicker rule). A show
+  // restores the launcher entries only; closed panels are not
+  // reopened.
+  const toggleCategory = (category: ShellCategory) => {
+    const next = !visibility[category];
+    dispatch(shellVisibilityChanged({ category, visible: next }));
+    if (!next) {
+      const facade = props.engineRef.current;
+      if (facade) {
+        for (const id of panelIdsToCloseForHiddenCategory(panels, category)) {
+          facade.closePanel(id);
+        }
+      }
+    }
+  };
 
   return (
     <aside className="launcher">
       <AuthBlock />
 
       <nav className="launcher-panels" aria-label="Panels">
-        {sections.certified.map((p) => (
+        {visibleSections.certified.map((p) => (
           <button
             key={p.id}
             type="button"
@@ -260,26 +362,28 @@ export function Launcher(props: LauncherProps): ReactElement {
         ))}
       </nav>
 
-      <div className="launcher-dynamic">
-        <h3>MVC panels</h3>
-        {manifestStatusMessage(mvcManifestStatus()) && (
-          <p className="sub launcher-manifest-note" role="status">
-            {manifestStatusMessage(mvcManifestStatus())}
-          </p>
-        )}
-        <nav className="launcher-panels" aria-label="MVC panels">
-          {sections.dynamic.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={p.id === activePanelId ? "btn btn-sm btn-primary on" : "btn btn-sm btn-outline-secondary"}
-              onClick={() => openDynamic(p.recordKind)}
-            >
-              {p.title}
-            </button>
-          ))}
-        </nav>
-      </div>
+      {visibility.mvc && (
+        <div className="launcher-dynamic">
+          <h3>MVC panels</h3>
+          {manifestStatusMessage(mvcManifestStatus()) && (
+            <p className="sub launcher-manifest-note" role="status">
+              {manifestStatusMessage(mvcManifestStatus())}
+            </p>
+          )}
+          <nav className="launcher-panels" aria-label="MVC panels">
+            {visibleSections.dynamic.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={p.id === activePanelId ? "btn btn-sm btn-primary on" : "btn btn-sm btn-outline-secondary"}
+                onClick={() => openDynamic(p.recordKind)}
+              >
+                {p.title}
+              </button>
+            ))}
+          </nav>
+        </div>
+      )}
 
       {relatedEntries.length > 0 && (
         <div className="launcher-related">
@@ -343,6 +447,15 @@ export function Launcher(props: LauncherProps): ReactElement {
         <button
           type="button"
           className="btn btn-sm"
+          disabled={!backTarget}
+          title={backTarget ? `Back to ${backTarget.title}` : "No panel to go back to"}
+          onClick={goBack}
+        >
+          ← Back
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
           aria-expanded={props.menuOpen}
           onClick={() => props.onMenuOpenChange(!props.menuOpen)}
         >
@@ -371,6 +484,17 @@ export function Launcher(props: LauncherProps): ReactElement {
               }}
             >
               Reset layout
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                props.engineRef.current?.closeAllDockedPanels();
+                props.onMenuOpenChange(false);
+                props.onNavigate?.();
+              }}
+            >
+              Close all panels
             </button>
             <div className="launcher-menu-sep" role="separator" />
             <button
@@ -431,6 +555,45 @@ export function Launcher(props: LauncherProps): ReactElement {
                 Overlay layout{layoutMode === "overlay" ? " ✓" : ""}
               </button>
             )}
+            {!viewportMobile && (
+              <button
+                type="button"
+                role="menuitem"
+                aria-pressed={layoutMode === "single"}
+                className={layoutMode === "single" ? "on" : undefined}
+                onClick={() => {
+                  dispatch(layoutModeChanged("single"));
+                  props.onMenuOpenChange(false);
+                  props.onNavigate?.();
+                }}
+              >
+                Single layout{layoutMode === "single" ? " ✓" : ""}
+              </button>
+            )}
+            <div className="launcher-menu-sep" role="separator" />
+            {/* The visibility checkboxes (Dec 25, 2026): one per
+                shell surface — Ask, predefined, MVC, direct
+                entity, charts. Unlike every other item here, a
+                checkbox does NOT close the menu and is NOT a
+                navigation pick: toggling several categories in
+                a row is the normal use, and the layout must
+                not flicker while it happens (toggleCategory —
+                no envelope or arrangement change rides along;
+                a hide's closes go through the facade's normal
+                close path). */}
+            {SHELL_CATEGORIES.map((category) => (
+              <button
+                key={category}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={visibility[category]}
+                className={visibility[category] ? "on" : undefined}
+                onClick={() => toggleCategory(category)}
+              >
+                Show: {SHELL_CATEGORY_LABELS[category]}
+                {visibility[category] ? " ✓" : ""}
+              </button>
+            ))}
           </div>
         )}
       </div>

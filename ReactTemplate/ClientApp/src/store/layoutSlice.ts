@@ -17,10 +17,20 @@
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import {
+  dedupeViewPanels,
+  panelHistoryAfterBack,
+  panelHistoryBackTarget,
+  pushPanelHistory,
   serializeDockviewLayout,
+  splitPanelsForSingleMode,
   type DockviewLayoutEnvelope,
   type ViewPanelDescriptor,
 } from "../panels/engine";
+import {
+  SHELL_VISIBILITY_ALL,
+  type ShellCategory,
+  type ShellVisibility,
+} from "../panels/shell-visibility";
 
 /** Every panel the launcher's CERTIFIED section can open — the
  * template's built-in panels. Panel identity is the descriptor
@@ -63,20 +73,27 @@ export function registryPanel(panelId: string): ViewPanelDescriptor | undefined 
  * layout modes, copied from its library — LayoutMode
  * "docked" | "stacked" there, window arrangements
  * "tabbed" | "docked" | "stacked", and its floating workspace
- * windows):
+ * windows; extended Dec 25, 2026 with "single"):
  * "tabbed" — panels stack as tabs in one group; "docked" —
  * panels sit in docked groups side by side; "stacked" — panels
  * in one full-width column, each in its own group below the
  * previous (the Dashboard's stacked arrangement); "overlay" —
  * panels open as floating groups over the surface (the
- * Dashboard's workspace windows, Dockview's floating groups).
+ * Dashboard's workspace windows, Dockview's floating groups);
+ * "single" — exactly ONE docked panel open at a time: opening
+ * a panel closes the docked panel that was open (the binding's
+ * open path enforces it through the one close path), floating
+ * panels (Ask) are exempt, and entering/leaving the mode
+ * parks/restores the rest of the docked set (see
+ * parkedPanels in LayoutState) so a Single detour never
+ * destroys the panel set another mode built.
  * The mode is part of the startup configuration AND a live
  * choice in the launcher's layout menu; it governs the startup
  * build and every panel opened after startup alike.
  * Focus-or-create holds in EVERY mode: an already-open panel is
  * focused, never reopened or duplicated (the engine's
  * viewPanelAction decides before placement is consulted). */
-export type LayoutMode = "tabbed" | "docked" | "stacked" | "overlay";
+export type LayoutMode = "tabbed" | "docked" | "stacked" | "overlay" | "single";
 
 /** The mobile shell breakpoint (px): at or under this viewport
  * width the effective layout mode is tabbed (see
@@ -189,6 +206,45 @@ export interface LayoutState {
    * layout: a saved mode wins on reload like any other layout
    * state, until Reset layout restores the startup config's. */
   layoutMode: LayoutMode;
+  /** The Single-mode detour's parked set (Dec 25, 2026): the
+   * docked panels that were open when the user switched INTO
+   * single mode, set aside by layoutModeChanged while the
+   * envelope collapses to the one open panel. Leaving single
+   * restores them, merged with whatever the detour opened, and
+   * clears this back to null. Null whenever the saved mode is
+   * not single — a detour is only ever in progress in single.
+   * Persisted with the layout like everything in this slice,
+   * so a reload mid-detour keeps the set restorable. */
+  parkedPanels: ViewPanelDescriptor[] | null;
+  /** The navigation history (Dec 25, 2026): the docked panels
+   * the user has OPENED, most recent last, as descriptors —
+   * the launcher's Back button walks it (the engine's history
+   * helpers carry the rules). The binding records an entry on
+   * every docked ADD (panelHistoryPushed); a focus of an
+   * already-open panel is not an opening and is not recorded.
+   * Descriptors, not ids: a Back target is usually a panel
+   * single mode (or a close) took away, and reopening it needs
+   * the full descriptor. Persisted with the layout, so Back
+   * survives a reload like the layout itself does. */
+  panelHistory: ViewPanelDescriptor[];
+  /** The shell VISIBILITY state (Dec 25, 2026, PanelHost
+   * 0.5.0 — panels/shell-visibility.ts carries the rules):
+   * which of the five shell surfaces (Ask, predefined, MVC,
+   * direct entity, charts) are shown. It lives BESIDE the
+   * envelope, never inside it: a visibility toggle must not
+   * rebuild or re-serialize the arrangement (the no-flicker
+   * rule) — the only envelope changes a hide produces are the
+   * closes themselves, through the binding's normal sync.
+   * Persisted with the layout like everything in this slice,
+   * so a runtime toggle survives a reload. */
+  visibility: ShellVisibility;
+  /** True once the user has toggled ANY visibility category in
+   * the layout menu: from then on the runtime state is the
+   * user's, and the startup seed (shellVisibilitySeeded) no
+   * longer applies — the same "config until the user changes
+   * it" rule the envelope follows against STARTUP_CONFIG.
+   * Persisted with the layout. */
+  visibilityUserSet: boolean;
 }
 
 const initialState: LayoutState = {
@@ -196,6 +252,10 @@ const initialState: LayoutState = {
   userModified: false,
   arrangementRequest: null,
   layoutMode: STARTUP_CONFIG.layoutMode,
+  parkedPanels: null,
+  panelHistory: [],
+  visibility: { ...SHELL_VISIBILITY_ALL },
+  visibilityUserSet: false,
 };
 
 const layoutSlice = createSlice({
@@ -210,11 +270,20 @@ const layoutSlice = createSlice({
     /** Reset layout: back to STARTUP_CONFIG, and the reset state
      * itself is the saved state (it persists and wins on reload
      * until the user changes the layout again). The startup
-     * config's layout mode comes back with it. */
+     * config's layout mode comes back with it. A reset is a
+     * fresh start in every respect: a Single detour in progress
+     * ends with it (the parked set is dropped, not restored)
+     * and the navigation history clears (its panels are the
+     * pre-reset layout's, not the startup config's). The shell
+     * VISIBILITY state is deliberately NOT reset: it is a
+     * preference of its own (startup-seeded, runtime-toggled),
+     * not part of the arrangement this action restores. */
     layoutReset(state) {
       state.envelope = startupEnvelope();
       state.userModified = true;
       state.layoutMode = STARTUP_CONFIG.layoutMode;
+      state.parkedPanels = null;
+      state.panelHistory = [];
       state.arrangementRequest = {
         id: (state.arrangementRequest?.id ?? 0) + 1,
         mode: "startup",
@@ -230,9 +299,48 @@ const layoutSlice = createSlice({
     },
     /** Layout mode switch (layout menu): set the mode and ask the
      * binding to rebuild the current panels in it. A no-op when
-     * the mode is already the requested one. */
+     * the mode is already the requested one.
+     *
+     * SINGLE transitions rewrite the envelope's panel set
+     * (Dec 25, 2026): entering single COLLAPSES it to the one
+     * open panel (the engine's splitPanelsForSingleMode — the
+     * active docked panel, floating panels exempt) and PARKS
+     * the rest of the docked set in parkedPanels; leaving
+     * single restores the parked set merged with whatever the
+     * detour opened. Both directions null the saved arrangement
+     * (dockview): a null arrangement rebuilds from the panels —
+     * the envelope's standing rule — so the persisted state is
+     * self-consistent at every instant, not only once the
+     * binding's rebuild lands and re-syncs it. The binding's
+     * build collapses too, as the second line of defense. */
     layoutModeChanged(state, action: PayloadAction<LayoutMode>) {
       if (state.layoutMode === action.payload) return;
+      if (action.payload === "single") {
+        const { kept, parked } = splitPanelsForSingleMode(
+          state.envelope.panels,
+          state.envelope.activePanelId,
+        );
+        state.parkedPanels = parked;
+        state.envelope = {
+          ...state.envelope,
+          panels: kept,
+          dockview: null,
+          activePanelId: kept.some((d) => d.id === state.envelope.activePanelId)
+            ? state.envelope.activePanelId
+            : (kept.find((d) => d.floating !== true)?.id ?? kept[0]?.id ?? ""),
+        };
+      } else if (state.layoutMode === "single") {
+        const merged = dedupeViewPanels([...(state.parkedPanels ?? []), ...state.envelope.panels]);
+        state.parkedPanels = null;
+        state.envelope = {
+          ...state.envelope,
+          panels: merged,
+          dockview: null,
+          activePanelId: merged.some((d) => d.id === state.envelope.activePanelId)
+            ? state.envelope.activePanelId
+            : (merged[0]?.id ?? ""),
+        };
+      }
       state.layoutMode = action.payload;
       state.userModified = true;
       state.arrangementRequest = {
@@ -240,10 +348,63 @@ const layoutSlice = createSlice({
         mode: "rebuild",
       };
     },
+    /** A docked panel was OPENED (the binding's add path
+     * dispatches this — a focus of an already-open panel is not
+     * an opening and never lands here): record it in the
+     * navigation history the Back button walks. The engine's
+     * helper carries the rules (dedupe to the latest opening,
+     * the cap, floating panels never recorded). */
+    panelHistoryPushed(state, action: PayloadAction<ViewPanelDescriptor>) {
+      state.panelHistory = pushPanelHistory(state.panelHistory, action.payload);
+    },
+    /** Back was taken to this panel (the launcher dispatches
+     * this BEFORE it focuses/reopens the target): the history
+     * trims to the target, so the next Back walks one step
+     * further back instead of toggling between two panels. */
+    panelHistoryNavigated(state, action: PayloadAction<string>) {
+      state.panelHistory = panelHistoryAfterBack(state.panelHistory, action.payload);
+    },
+    /** The STARTUP visibility seed (Dec 25, 2026): the host's
+     * "Shell" configuration, served on the manifest document
+     * and dispatched by the launcher when the manifest lands.
+     * It applies ONLY while the user has never toggled a
+     * category (visibilityUserSet false) — after the first
+     * runtime toggle the persisted runtime state wins on every
+     * load, exactly as the persisted envelope wins over
+     * STARTUP_CONFIG. Touches nothing but the visibility
+     * fields: no envelope change, no arrangement request — a
+     * seed can never flicker the layout. */
+    shellVisibilitySeeded(state, action: PayloadAction<ShellVisibility>) {
+      if (state.visibilityUserSet) return;
+      state.visibility = { ...action.payload };
+    },
+    /** A runtime visibility toggle (the layout menu's
+     * checkboxes): set one category's flag and mark the state
+     * user-set, so the startup seed stops applying. The
+     * hide SIDE EFFECTS (closing the category's open panels)
+     * are the launcher handler's job — they go through the
+     * facade, which no reducer may touch. Like the seed, this
+     * reducer touches nothing but the visibility fields. */
+    shellVisibilityChanged(
+      state,
+      action: PayloadAction<{ category: ShellCategory; visible: boolean }>,
+    ) {
+      state.visibility[action.payload.category] = action.payload.visible;
+      state.visibilityUserSet = true;
+    },
   },
 });
 
-export const { layoutChanged, layoutReset, dockAllRequested, layoutModeChanged } = layoutSlice.actions;
+export const {
+  layoutChanged,
+  layoutReset,
+  dockAllRequested,
+  layoutModeChanged,
+  panelHistoryPushed,
+  panelHistoryNavigated,
+  shellVisibilitySeeded,
+  shellVisibilityChanged,
+} = layoutSlice.actions;
 export default layoutSlice.reducer;
 
 // ------------------------------------------------------- selectors
@@ -260,11 +421,35 @@ export const selectActivePanelId = (state: LayoutRootState): string =>
   state.layout.envelope.activePanelId || "";
 export const selectArrangementRequest = (state: LayoutRootState) => state.layout.arrangementRequest;
 export const selectLayoutMode = (state: LayoutRootState): LayoutMode => state.layout.layoutMode;
+/** The Single detour's parked set (null outside a detour). */
+export const selectParkedPanels = (state: LayoutRootState): ViewPanelDescriptor[] | null =>
+  state.layout.parkedPanels;
+/** The navigation history, oldest first. */
+export const selectPanelHistory = (state: LayoutRootState): ViewPanelDescriptor[] =>
+  state.layout.panelHistory;
+/** The Back button's target: the most recent history entry
+ * that is not the active panel (the engine's
+ * panelHistoryBackTarget) — null when there is nowhere to go
+ * back to, which is the button's disabled state. */
+export const selectBackTarget = (state: LayoutRootState): ViewPanelDescriptor | null =>
+  panelHistoryBackTarget(state.layout.panelHistory, state.layout.envelope.activePanelId || "");
 /** The launcher's placement (launcherPlacement over the
  * envelope's open-panel count): what the host renders — the
  * launcher column, or the floating toggle + overlay drawer. */
 export const selectLauncherPlacement = (state: LayoutRootState): LauncherPlacement =>
   launcherPlacement(state.layout.envelope.panels.length);
+/** The shell visibility state (Dec 25, 2026): which of the
+ * five shell surfaces are shown — the launcher's sections and
+ * layout-menu checkboxes, the shell frame's Ask button, and
+ * the ER diagram's open action all read it here. */
+export const selectShellVisibility = (state: LayoutRootState): ShellVisibility =>
+  state.layout.visibility;
+/** Whether ONE shell category is shown (the per-category
+ * read the gates use). */
+export const selectShellCategoryVisible = (
+  state: LayoutRootState,
+  category: ShellCategory,
+): boolean => state.layout.visibility[category];
 
 /** Cross-slice root shape for the effective-mode selector: the
  * saved mode from this slice, the viewport fact from the ui

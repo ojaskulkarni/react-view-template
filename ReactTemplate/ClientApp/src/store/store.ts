@@ -39,6 +39,7 @@ import panelDataReducer from "./panelDataSlice";
 import refreshQueueReducer from "./refreshQueueSlice";
 import uiReducer from "./uiSlice";
 import { registerRefreshQueueHost } from "../panels/refresh-queue";
+import { setCurrentShellVisibility } from "../panels/shell-visibility";
 
 // CJS/ESM interop: redux-persist/lib/storage is Babel-transpiled CJS
 // (`exports.__esModule = true; exports.default = ...`), which Vite 8 /
@@ -89,6 +90,24 @@ registerLogDispatch(store.dispatch);
 registerRefreshQueueHost({
   dispatch: (action) => store.dispatch(action as never),
   getState: () => store.getState(),
+});
+
+// The shell-visibility mirror (panels/shell-visibility.ts): the
+// module-level open paths (the typed openers, the schema
+// openers, the Ask executor) read the current visibility
+// through it — they have no store handle. The layout slice is
+// the source of truth; this subscription mirrors it into the
+// module on every change (reference-compared, so unrelated
+// dispatches cost nothing), seeded once here so a rehydrated
+// persisted state is mirrored before anything opens.
+let mirroredVisibility = store.getState().layout.visibility;
+setCurrentShellVisibility(mirroredVisibility);
+store.subscribe(() => {
+  const next = store.getState().layout.visibility;
+  if (next !== mirroredVisibility) {
+    mirroredVisibility = next;
+    setCurrentShellVisibility(next);
+  }
 });
 
 export type RootState = ReturnType<typeof store.getState>;

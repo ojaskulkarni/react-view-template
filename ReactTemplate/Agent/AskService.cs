@@ -33,6 +33,35 @@ public sealed class AskRequest
     /// and an Excel file with ImportEntity set imports its rows
     /// through the contract write path.</summary>
     public AskFileAttachment? File { get; set; }
+
+    /// <summary>The shell's open-panel context (Dec 25, 2026):
+    /// the panels open in the browser RIGHT NOW — ids, titles,
+    /// entity/record identity, and which one is active. The Ask
+    /// layer resolves update intent against it (an update names
+    /// the record whose EDIT PANEL is open, or the active panel)
+    /// and treats it as the source of truth for "already open",
+    /// so a resolved update works in the panel that is already
+    /// there instead of spawning a duplicate. Sent by the shell
+    /// with every Ask call (and with the confirmation
+    /// resubmission, whose post-save refresh directive is chosen
+    /// from it).</summary>
+    public List<AskPanelContext>? Panels { get; set; }
+}
+
+/// <summary>One open panel in the shell, as the shell reports
+/// it (Dec 25, 2026). PanelId/PanelKey/EntityKey/RecordId are
+/// the descriptor identity the shell itself uses (recordKind +
+/// recordId ride the panel descriptor); Title is the panel's
+/// display title — for an edit panel opened from a list, the
+/// record's display name.</summary>
+public sealed class AskPanelContext
+{
+    public string? PanelId { get; set; }
+    public string? Title { get; set; }
+    public string? PanelKey { get; set; }
+    public string? EntityKey { get; set; }
+    public int? RecordId { get; set; }
+    public bool Active { get; set; }
 }
 
 public sealed class ConfirmedOperation
@@ -238,6 +267,25 @@ public sealed class AskService(
                 {
                     var result = dispatcher.Execute(op.Name, request.ConfirmOperation.Parameters);
                     context.Calls.Add(new AskCallRecord(op.Name, op.Write, result));
+                    // A confirmed save refreshes the record's
+                    // edit panel when it is open (Dec 25, 2026):
+                    // the form the update was staged in reloads
+                    // from the saved record, so what it shows IS
+                    // the saved state (and its dirty flag clears).
+                    if (result.Ok && op.Kind == "save" &&
+                        AgentParams.GetInt(request.ConfirmOperation.Parameters, "id") is { } savedId)
+                    {
+                        var editPanelId = AskPanelIds.EditPanelId(op.EntityKey, savedId);
+                        if ((request.Panels ?? []).Any(p =>
+                                string.Equals(p.PanelId, editPanelId, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            directives.Add(new Dictionary<string, object?>
+                            {
+                                ["verb"] = "refresh",
+                                ["panel"] = editPanelId,
+                            });
+                        }
+                    }
                 }
                 else
                 {
@@ -276,9 +324,95 @@ public sealed class AskService(
             imageContent = new DataContent(parsed.Value.Bytes, parsed.Value.MediaType);
         }
 
+        // The open-panel-context update resolution (Dec 25,
+        // 2026): a field-update prompt ("add phone … to Elena
+        // Brooks", "add phone … in edit contact") is resolved
+        // deterministically against the shell's open-panel
+        // context + the contract data BEFORE the chat client
+        // plans anything — the model's grammar routed this
+        // family to the create form in live use. A clarification
+        // outcome answers directly (an update NEVER falls
+        // through to a create); a planned outcome runs the
+        // standing gate here: held for the confirmer (the edit
+        // panel opens and shows the prefilled change; the save
+        // itself waits in pendingConfirmation and executes
+        // through the dispatch path on the confirm round-trip),
+        // held outright without standing (the edit panel opens;
+        // nothing is staged), or executed at once when the gate
+        // needs no dialog. Not-claimed prompts continue to the
+        // model exactly as before.
+        if (request.ConfirmOperation is null)
+        {
+            var panels = request.Panels ?? [];
+            switch (new AskUpdateResolver(dispatcher).Resolve(prompt, panels))
+            {
+                case AskUpdateResolver.Clarify clarify:
+                    return BuildResponse(context, directives, clarify.Reply);
+                case AskUpdateResolver.Planned plan:
+                {
+                    var entity = plan.Entity;
+                    var operation = $"{entity.Key}.save";
+                    var editPanelId = AskPanelIds.EditPanelId(entity.Key, plan.RecordId);
+                    directives.Add(new Dictionary<string, object?>
+                    {
+                        ["verb"] = "openRecord",
+                        ["entity"] = entity.Key,
+                        ["id"] = plan.RecordId,
+                        ["name"] = plan.RecordName,
+                    });
+                    var decision = AskGate.Evaluate(settings, context.Role, entity.UpdatableBy, confirmed: false);
+                    string planReply;
+                    if (!decision.Allowed)
+                    {
+                        context.HeldWrites.Add(new HeldWrite(
+                            operation,
+                            JsonSerializer.SerializeToElement(plan.SaveParameters),
+                            decision.Reason));
+                        planReply = $"{plan.RecordName}'s edit panel is open. The update — set {plan.Field.Label} to {plan.Value} — is held: {decision.Reason}";
+                    }
+                    else if (decision.NeedsDialog)
+                    {
+                        directives.Add(new Dictionary<string, object?>
+                        {
+                            ["verb"] = "changeField",
+                            ["panel"] = editPanelId,
+                            ["field"] = plan.Field.Label,
+                            ["value"] = plan.Value,
+                        });
+                        context.HeldWrites.Add(new HeldWrite(
+                            operation,
+                            JsonSerializer.SerializeToElement(plan.SaveParameters),
+                            decision.Reason));
+                        planReply = $"{plan.RecordName}'s edit panel shows {plan.Field.Label} set to {plan.Value}. Confirm to save it.";
+                    }
+                    else
+                    {
+                        var result = dispatcher.Execute(operation, JsonSerializer.SerializeToElement(plan.SaveParameters));
+                        context.Calls.Add(new AskCallRecord(operation, true, result));
+                        planReply = result.Ok
+                            ? $"Saved: {plan.RecordName}'s {plan.Field.Label} is now {plan.Value}."
+                            : $"The update did not save: {result.Error}";
+                    }
+                    return BuildResponse(context, directives, planReply);
+                }
+            }
+        }
+
         var tools = BuildTools(context, directives);
         var client = new FunctionInvokingChatClient(chatClient!);
-        var userContents = new List<AIContent> { new TextContent(prompt) };
+        // A real provider also hears which panels are open (the
+        // system prompt addresses panels by their open titles;
+        // Dec 25, 2026). The scripted stub does NOT get the
+        // trailer — its grammar reads the bare prompt, and the
+        // deterministic resolver above owns context there.
+        var userText = prompt;
+        if (!aiSettings.UseStub && request.Panels is { Count: > 0 } openPanels)
+        {
+            var trailer = string.Join("; ", openPanels.Select(p =>
+                $"[Open now: {p.Title} ({p.EntityKey}{(p.RecordId is not null ? $" record {p.RecordId}" : "")}{(p.Active ? ", active" : "")})]"));
+            userText = $"{prompt}\n\n{trailer}";
+        }
+        var userContents = new List<AIContent> { new TextContent(userText) };
         if (imageContent is not null) userContents.Add(imageContent);
         var messages = new List<ChatMessage>
         {
@@ -304,11 +438,20 @@ public sealed class AskService(
         }
 
         var reply = response.Text?.Trim() ?? "";
+        return BuildResponse(context, directives, reply);
+    }
+
+    /// <summary>The Ask response shape, shared by the model
+    /// path and the context-resolver path (Dec 25, 2026): the
+    /// executed calls, the recorded directives, the first held
+    /// write as the pending confirmation, and any structured
+    /// validation errors a failed save surfaced (the hands-free
+    /// readout: field -> messages, hearable as-is).</summary>
+    private object BuildResponse(AskCallContext context, List<object> directives, string reply)
+    {
         if (context.HeldWrites.Count > 0 && reply.Length == 0)
             reply = "That update needs confirmation before I run it.";
 
-        // Structured validation errors from any failed save — the
-        // hands-free readout: field -> messages, hearable as-is.
         Dictionary<string, string[]>? validationErrors = null;
         foreach (var call in context.Calls)
         {
@@ -544,6 +687,7 @@ public sealed class AskService(
             panel_bulk_update sets MANY fields in ONE call with a field->value map (never call changeField per field on a large form — forms may have hundreds of fields); panel_clear_fields and panel_reset_fields clear or reset a whole form in one call; panel_read_validation_errors returns a form's validation errors as field -> messages.
 
             Rules:
+            - Adding a FIELD to an existing record ("add phone 6145566086 to Elena Brooks", "set company X for Alex Morgan") is an UPDATE of that record, never a creation: resolve the record (open its edit panel with open_record_panel and set the field, or call the entity's save with its id) — never call open_create_panel for it. open_create_panel is only for a request to create a NEW record of an entity.
             - Writes are marked [WRITE]. {gate}
             - When a save fails validation, read the errors back field by field so a hands-free user hears exactly what to fix.
             - If a request names no entity or panel you know, say so and list the entities — do not guess (the Dashboard Ask's refusal style: "I couldn't match that to a panel title. Ask me "panels" to see the list.").

@@ -28,12 +28,23 @@ import { PanelStatusLine } from "../panels/mvc-bodies";
 import { enqueueSchemaRefresh } from "../panels/refresh-queue";
 import { runSchemaRefreshFromServer } from "./schema-refresh-run";
 import { SCHEMA_QUEUE_KEY } from "../store/refreshQueueSlice";
+import { selectShellVisibility } from "../store/layoutSlice";
+import { useAppSelector } from "../store/store";
 
 export function ErDiagramBody(): ReactElement {
   const doc = getEntitySchema();
   const [selectedKey, setSelectedKey] = useState<string>(doc.entities[0]?.key ?? "");
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
+  // The shell VISIBILITY state (Dec 25, 2026): a node's Open
+  // action is DISABLED while the category it would open is
+  // hidden — the direct-panel open for a non-hosted entity
+  // while Direct Entity is hidden, the MVC master open for a
+  // hosted one while MVC is hidden. The diagram itself stays
+  // fully usable (search, expand, relations); the openers
+  // no-op a hidden open as the second line (schema-openers /
+  // openers), this is the honest surface for it.
+  const visibility = useAppSelector(selectShellVisibility);
 
   const graph = useMemo(
     () => buildNeighborhood(doc, selectedKey, expandedKeys),
@@ -144,6 +155,16 @@ export function ErDiagramBody(): ReactElement {
             <button
               type="button"
               className="btn btn-sm btn-outline-primary"
+              disabled={node.mvcEntity ? !visibility.mvc : !visibility.direct}
+              title={
+                node.mvcEntity
+                  ? visibility.mvc
+                    ? undefined
+                    : "MVC panels are hidden in this shell (layout menu → Show: MVC panels)"
+                  : visibility.direct
+                    ? undefined
+                    : "Direct entity panels are hidden in this shell (layout menu → Show: Direct entity panels)"
+              }
               onClick={() => openSchemaEntity(doc, node.key)}
             >
               Open panel
