@@ -389,7 +389,14 @@ const layoutSlice = createSlice({
       state,
       action: PayloadAction<{ category: ShellCategory; visible: boolean }>,
     ) {
-      state.visibility[action.payload.category] = action.payload.visible;
+      // Same defensive rule as the selectors (Dec 25, 2026):
+      // a state whose visibility predates the field starts
+      // from the all-shown default instead of throwing.
+      state.visibility = {
+        ...SHELL_VISIBILITY_ALL,
+        ...state.visibility,
+        [action.payload.category]: action.payload.visible,
+      };
       state.visibilityUserSet = true;
     },
   },
@@ -443,13 +450,17 @@ export const selectLauncherPlacement = (state: LayoutRootState): LauncherPlaceme
  * layout-menu checkboxes, the shell frame's Ask button, and
  * the ER diagram's open action all read it here. */
 export const selectShellVisibility = (state: LayoutRootState): ShellVisibility =>
-  state.layout.visibility;
+  // Defensive (Dec 25, 2026): a state object built outside the
+  // persisted store (an old payload reconciled by an older
+  // build, a hand-built test state) can carry no visibility at
+  // all; readers get the all-shown default rather than a throw.
+  state.layout.visibility ?? SHELL_VISIBILITY_ALL;
 /** Whether ONE shell category is shown (the per-category
  * read the gates use). */
 export const selectShellCategoryVisible = (
   state: LayoutRootState,
   category: ShellCategory,
-): boolean => state.layout.visibility[category];
+): boolean => state.layout.visibility?.[category] ?? true;
 
 /** Cross-slice root shape for the effective-mode selector: the
  * saved mode from this slice, the viewport fact from the ui

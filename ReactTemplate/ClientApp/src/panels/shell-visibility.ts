@@ -155,9 +155,11 @@ export function shellCategoryOfPanel(
   return categoryForPanelId(descriptor.id, descriptor.panelId);
 }
 
-/** Whether a category is shown under a visibility state. */
+/** Whether a category is shown under a visibility state.
+ * A missing state or flag reads as shown (Dec 25, 2026) —
+ * the same lenient rule shellVisibilityFromConfig applies. */
 export function shellCategoryVisible(visibility: ShellVisibility, category: ShellCategory): boolean {
-  return visibility[category];
+  return visibility?.[category] ?? true;
 }
 
 /** Whether a panel is shown (offered / openable) under a
@@ -218,7 +220,13 @@ export function currentShellVisibility(): ShellVisibility {
 
 /** The sync seam (store.ts) and the test hook: set the mirror
  * directly. The slice remains the source of truth — this only
- * mirrors it for the module-level readers. */
+ * mirrors it for the module-level readers. Defensive (Dec 25,
+ * 2026): a non-object value (a state that predates the field)
+ * reads as the all-shown default, never as a live undefined
+ * the readers would throw on. */
 export function setCurrentShellVisibility(visibility: ShellVisibility): void {
-  currentVisibility = visibility;
+  currentVisibility =
+    visibility && typeof visibility === "object"
+      ? { ...SHELL_VISIBILITY_ALL, ...visibility }
+      : { ...SHELL_VISIBILITY_ALL };
 }

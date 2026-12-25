@@ -9,6 +9,7 @@ change: what changed, and which versions work together.
 
 | Library | Manifest | Host requirements |
 |---|---|---|
+| 0.5.1 | v1 | Same as 0.5.0 — no new host requirements (persisted-layout compatibility fix, client-only) |
 | 0.5.0 | v1 | Same as 0.4.0, plus the OPTIONAL `Shell` configuration section (startup visibility; omitted = everything shown). The manifest document gains an additive `shell` member — the version stays 1 and shells that do not know the member ignore it |
 | 0.4.0 | v1 | Same as 0.3.1 — no new host requirements (shell-only behaviors) |
 | 0.3.1 | v1 | Same as 0.3.0 — no new host requirements (Ask context/update behavior) |
@@ -28,6 +29,36 @@ Rules:
   behavior switches.
 
 ## Changelog
+
+### 0.5.1 — Dec 25, 2026 (Fix: blank page for users with a pre-0.5.0 saved layout)
+
+- **Bug**: 0.5.0 added fields to the persisted layout slice
+  (`visibility`, `visibilityUserSet`, and 0.4.0's `panelHistory`
+  / `parkedPanels`). redux-persist's default reconciler
+  (autoMergeLevel1) hard-replaces the whole layout slice with
+  the persisted object, so a payload saved by an older build
+  rehydrated with the new fields undefined — and
+  `selectShellCategoryVisible` read `visibility[category]` on
+  undefined, throwing during the first render. Every returning
+  user got a blank white page after the 0.5.0 deploy; a fresh
+  browser (no saved layout) mounted fine. Reproduced locally
+  against the production bundle with a fabricated old payload:
+  `TypeError: Cannot read properties of undefined (reading
+  'ask')`, root element empty.
+- **Fix (client-only)**: the persist config now uses
+  autoMergeLevel2, which merges one level deeper — fields a
+  payload predates fall back to the slice's initial state, so
+  adding a layout field no longer requires a persist version
+  bump (its initial value becomes the old users' default).
+  Defense in depth: the visibility selectors, the
+  `shellVisibilityChanged` reducer, and the shell-visibility
+  module mirror all tolerate a missing visibility and read it
+  as the all-shown default.
+- **Regression tests**: `tests/rehydrate-old-layout.test.ts`
+  (4 tests) pins the reconciler fill, the tolerant selectors
+  and reducer, and the mirror normalization. Verified end to
+  end: the production bundle built from the fixed tree mounts
+  and renders the shell with an old-format payload seeded.
 
 ### 0.5.0 — Dec 25, 2026 (Shell visibility: runtime + startup show/hide)
 

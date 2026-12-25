@@ -31,6 +31,8 @@ import {
   type WebStorage,
 } from "redux-persist";
 import rawStorage from "redux-persist/lib/storage";
+import autoMergeLevel2 from "redux-persist/lib/stateReconciler/autoMergeLevel2";
+import type { PersistConfig } from "redux-persist";
 import authReducer from "./authSlice";
 import layoutReducer from "./layoutSlice";
 import { registerLogDispatch } from "./log";
@@ -58,11 +60,36 @@ const rootReducer = combineReducers({
   ui: uiReducer,
 });
 
-const persistConfig = {
+/** The root state shape, from the combined reducer (defined
+ * here, ahead of the store, so the persist config below can
+ * name it without a circular reference through the store). */
+export type RootState = ReturnType<typeof rootReducer>;
+
+const persistConfig: PersistConfig<RootState> = {
   key: "rvt-layout",
   version: 1,
   storage,
   whitelist: ["layout"],
+  // autoMergeLevel2, NOT redux-persist's default level 1
+  // (Dec 25, 2026 fix): level 1 hard-replaces the whole layout
+  // slice with the persisted object, so a payload saved by an
+  // older build — written before a slice field existed — comes
+  // back with that field undefined, and the first reader of the
+  // new field crashes the shell on load (the visibility round's
+  // blank page: payloads from before Dec 25, 2026 have no
+  // `visibility`, and selectShellCategoryVisible read
+  // `visibility[category]` on undefined). Level 2 merges one
+  // level deeper, so fields the payload predates fall back to
+  // the slice's initial state. New layout fields are therefore
+  // safe to add without a persist version bump, as long as
+  // their initial values are the right defaults for old users.
+  // (The cast: autoMergeLevel2's shipped typings predate the
+  // generic PersistConfig signature and otherwise poison the
+  // store's state type; the runtime function is the library's
+  // own reconciler, used exactly as documented.)
+  stateReconciler: autoMergeLevel2 as unknown as NonNullable<
+    PersistConfig<RootState>["stateReconciler"]
+  >,
 };
 
 const persistedReducer = persistReducer(persistConfig, rootReducer);
@@ -110,7 +137,6 @@ store.subscribe(() => {
   }
 });
 
-export type RootState = ReturnType<typeof store.getState>;
 export type AppDispatch = typeof store.dispatch;
 
 export const useAppDispatch: () => AppDispatch = useDispatch;
