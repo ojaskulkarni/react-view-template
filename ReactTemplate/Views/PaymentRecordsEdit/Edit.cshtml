@@ -1,0 +1,6 @@
+@model ReactTemplate.ViewModels.PaymentRecordFormViewModel
+@{
+    ViewData["Title"] = Model.Id == 0 ? "New payment record" : "Edit payment record";
+}
+<partial name="_EditForm" model="Model" />
+<p><a asp-controller="PaymentRecords" asp-action="Index">Back to payment records</a></p>

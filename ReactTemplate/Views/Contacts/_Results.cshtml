@@ -1,0 +1,36 @@
+@model ReactTemplate.ViewModels.ContactsIndexViewModel
+@*
+    The results list alone — also the body a panel-mode Save or
+    Delete returns, so a saved record appears in the list and a
+    deleted one leaves it. Each row's Open button loads that
+    record into the edit form.
+*@
+@{
+    var panelSuffix = Context.Request.Query["panel"] == "1" ? "?panel=1" : "";
+}
+@if (Model.Contacts.Count == 0)
+{
+    <p class="contacts-empty">No contacts match.</p>
+}
+else
+{
+    <table class="contacts-list">
+        <thead>
+            <tr><th>Name</th><th>Email</th><th>Phone</th><th>Company</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var contact in Model.Contacts)
+        {
+            <tr>
+                <td>@contact.Name</td>
+                <td>@contact.Email</td>
+                <td>@contact.Phone</td>
+                <td>@contact.Company</td>
+                <td>
+                    <a class="btn btn-small" href="/ContactsEdit/Open/@contact.Id@(panelSuffix)" data-open-edit="@contact.Id">Open</a>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

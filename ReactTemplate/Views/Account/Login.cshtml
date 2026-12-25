@@ -1,0 +1,29 @@
+@model ReactTemplate.ViewModels.SignInViewModel
+@{
+    ViewData["Title"] = "Sign in";
+}
+<section class="mvc-edit">
+    <h2>Sign in</h2>
+    <p>Test sign-in: pick one of the library's seeded users. The standard
+       sign-in cookie is issued with that employee's name and role claims —
+       the same cookie mechanism a network (Windows) sign-in feeds in
+       production. No password and no network identity are checked in
+       this build.</p>
+    <form method="post" asp-controller="Account" asp-action="Login">
+        <input type="hidden" asp-for="ReturnUrl" />
+        <div asp-validation-summary="All" class="validation-summary"></div>
+        @foreach (var user in Model.Users)
+        {
+            <div class="field">
+                <label>
+                    <input type="radio" name="EmployeeId" value="@user.Id" />
+                    <strong>@user.Name</strong> — @user.Role (@user.Account),
+                    @user.Panels.Count default panels
+                </label>
+            </div>
+        }
+        <div class="form-actions">
+            <button type="submit" class="btn">Sign in</button>
+        </div>
+    </form>
+</section>

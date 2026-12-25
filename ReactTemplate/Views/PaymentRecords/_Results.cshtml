@@ -1,0 +1,40 @@
+@model ReactTemplate.ViewModels.PaymentRecordsIndexViewModel
+@*
+    The payment-records results list alone (Dec 24, 2026) —
+    NEW, Phase 3: also the body a panel-mode Save or Delete
+    returns, so a saved record appears in the list and a
+    deleted one leaves it. Each row's Open button loads that
+    record into the edit form. Mirrors
+    Views/Contacts/_Results.cshtml; columns are Kind, Part,
+    Item, Amount, Paid + Open.
+*@
+@{
+    var panelSuffix = Context.Request.Query["panel"] == "1" ? "?panel=1" : "";
+}
+@if (Model.PaymentRecords.Count == 0)
+{
+    <p class="payment-records-empty">No payment records match.</p>
+}
+else
+{
+    <table class="payment-records-list">
+        <thead>
+            <tr><th>Kind</th><th>Part</th><th>Item</th><th>Amount</th><th>Paid</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var record in Model.PaymentRecords)
+        {
+            <tr>
+                <td>@record.Kind</td>
+                <td>@record.Part</td>
+                <td>@record.Item</td>
+                <td>@record.Amount.ToString("0.00")</td>
+                <td>@record.PaidDate.ToString("yyyy-MM-dd")</td>
+                <td>
+                    <a class="btn btn-small" href="/PaymentRecordsEdit/Open/@record.Id@(panelSuffix)" data-open-edit="@record.Id">Open</a>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

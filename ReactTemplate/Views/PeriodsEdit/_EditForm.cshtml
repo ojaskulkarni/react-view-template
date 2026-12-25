@@ -1,0 +1,100 @@
+@model ReactTemplate.ViewModels.PeriodFormViewModel
+@*
+    The edit fragment: exactly ONE save form (fragments never nest
+    forms), Tag Helpers throughout, the antiforgery token riding
+    in the form, server validation authoritative. Save adds a new
+    period (Id 0, from New) or modifies the opened one; Delete
+    (existing records only) is its own small form beside it.
+    Mirrors Views/ContactsEdit/_EditForm.cshtml. No scripts.
+
+    Below the forms, the RELATED-ENTITIES structure: every
+    relation the manifest declares for this entity (here the one
+    businessId relation), each with navigation — Open the linked
+    record, or the create link when the relation is empty (the
+    business was deleted). The structure is a lean per-relation
+    summary — never a field dump — so it stays readable at 100+
+    entities / ~100-field tables, and its shape is
+    source-agnostic: a schema-generated manifest would produce
+    the same structure. Panel mode: Open carries
+    data-open-related so the shell opens the related record's
+    edit panel; the create link carries data-open-create.
+    Standalone, both are plain links.
+*@
+@{
+    var inPanel = Context.Request.Query["panel"] == "1";
+    var createHref = Model.RelatedCreateUrl is null
+        ? null
+        : inPanel ? Model.RelatedCreateUrl : ReactTemplate.Support.PanelManifest.PlainUrl(Model.RelatedCreateUrl);
+    var openHref = Model.RelatedOpenUrl is null
+        ? null
+        : inPanel ? Model.RelatedOpenUrl : ReactTemplate.Support.PanelManifest.PlainUrl(Model.RelatedOpenUrl);
+}
+<section class="mvc-edit">
+    <h2>@(Model.Id == 0 ? "New period" : "Edit period")</h2>
+    <form method="post" asp-controller="PeriodsEdit" asp-action="Save" data-mvc-form>
+        <input type="hidden" asp-for="Id" />
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+        <div class="field">
+            <label asp-for="BusinessId"></label>
+            <select asp-for="BusinessId">
+                @foreach (var business in Model.BusinessOptions)
+                {
+                    <option value="@business.Id">@business.Name</option>
+                }
+            </select>
+            <span asp-validation-for="BusinessId" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Label"></label>
+            <input asp-for="Label" />
+            <span asp-validation-for="Label" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Status"></label>
+            <select asp-for="Status">
+                <option value="pending">pending</option>
+                <option value="upcoming">upcoming</option>
+                <option value="complete">complete</option>
+            </select>
+            <span asp-validation-for="Status" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="StartsOn"></label>
+            <input asp-for="StartsOn" />
+            <span asp-validation-for="StartsOn" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="EndsOn"></label>
+            <input asp-for="EndsOn" />
+            <span asp-validation-for="EndsOn" class="field-error"></span>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn">Save</button>
+        </div>
+    </form>
+    @if (Model.RelatedCreateUrl is not null)
+    {
+        <section class="mvc-related">
+            <h3>Related</h3>
+            <p class="mvc-related-row">
+                <span class="mvc-related-label">Business:</span>
+                @if (Model.RelatedBusinessName is not null && openHref is not null)
+                {
+                    <span>@Model.RelatedBusinessName</span>
+                    <a href="@openHref" data-open-related="@Model.RelatedEntityKey" data-open-related-id="@Model.BusinessId">Open</a>
+                }
+                else if (createHref is not null)
+                {
+                    <a class="mvc-create-link" href="@createHref" data-open-create="@Model.RelatedEntityKey">@Model.RelatedCreateLabel</a>
+                }
+            </p>
+        </section>
+    }
+    @if (Model.Id != 0)
+    {
+        <form method="post" asp-controller="PeriodsEdit" asp-action="Delete" class="mvc-delete" data-mvc-form>
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-danger">Delete</button>
+        </form>
+    }
+</section>

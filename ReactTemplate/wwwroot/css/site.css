@@ -1,0 +1,53 @@
+/* ReactTemplate — minimal styling shared by the standalone pages
+   and the fragments the React shell injects into Dockview panels
+   (the shell links this sheet too when it hosts the fragments, so
+   a panel's content looks like the page it came from). */
+
+body { font-family: system-ui, "Segoe UI", sans-serif; margin: 0; color: #1c2733; }
+.rt-header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; background: #17365d; color: #fff; }
+.rt-header a { color: #cfe0f4; }
+.rt-brand { font-weight: 600; }
+.rt-main { padding: 16px; max-width: 880px; }
+
+.contacts-search { display: flex; gap: 8px; margin-bottom: 10px; }
+.contacts-search input[type="search"] { min-width: 320px; padding: 6px 8px; }
+.contacts-new { margin: 6px 0 12px; }
+.contacts-list { border-collapse: collapse; width: 100%; }
+.contacts-list th, .contacts-list td { border: 1px solid #ccd4dd; padding: 6px 8px; text-align: left; }
+.contacts-list thead { background: #eef2f7; }
+.contacts-empty { color: #5a6a7a; }
+
+.contact-edit .field { margin-bottom: 10px; display: flex; flex-direction: column; max-width: 420px; }
+.contact-edit .field input { padding: 6px 8px; }
+.contact-edit label { font-weight: 600; margin-bottom: 2px; }
+.form-actions { margin-top: 12px; }
+.contact-delete { margin-top: 16px; }
+
+/* The generic entity forms (businesses / users / periods) share
+   one set of mvc-* classes; the contacts POC keeps its own. */
+.mvc-search { display: flex; gap: 8px; margin-bottom: 10px; }
+.mvc-search input[type="search"] { min-width: 320px; padding: 6px 8px; }
+.mvc-new { margin: 6px 0 12px; }
+.mvc-list { border-collapse: collapse; width: 100%; }
+.mvc-list th, .mvc-list td { border: 1px solid #ccd4dd; padding: 6px 8px; text-align: left; }
+.mvc-list thead { background: #eef2f7; }
+.mvc-empty { color: #5a6a7a; }
+.mvc-create-link { white-space: nowrap; }
+
+.mvc-edit .field { margin-bottom: 10px; display: flex; flex-direction: column; max-width: 420px; }
+.mvc-edit .field input, .mvc-edit .field select { padding: 6px 8px; }
+.mvc-edit label { font-weight: 600; margin-bottom: 2px; }
+.mvc-delete { margin-top: 16px; }
+
+.mvc-related { margin-top: 16px; border-top: 1px solid #ccd4dd; padding-top: 10px; }
+.mvc-related h3 { margin: 0 0 6px; font-size: 1em; }
+.mvc-related-row { display: flex; gap: 8px; align-items: baseline; margin: 0; }
+.mvc-related-label { font-weight: 600; }
+
+.btn { display: inline-block; padding: 6px 14px; background: #17365d; color: #fff; border: 0; border-radius: 3px; text-decoration: none; cursor: pointer; font-size: 0.95em; }
+.btn-small { padding: 3px 10px; }
+.btn-danger { background: #a4262c; }
+
+.validation-summary, .field-error { color: #a4262c; }
+.field-error { font-size: 0.9em; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

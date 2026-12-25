@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The PanelHost SAMPLE host (Dec 24, 2026): the smallest
+       possible host for the library — ONE entity (widgets)
+       end-to-end: manifest declaration, master + edit form pair,
+       in-memory repository. net8.0, like every host the library
+       targets. Copy this project as the starting point of a new
+       host, or read it as the worked example for the procedures
+       in LIBRARY.md. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+</Project>

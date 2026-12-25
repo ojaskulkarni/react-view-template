@@ -1,0 +1,32 @@
+@model ReactTemplate.ViewModels.BusinessesIndexViewModel
+@*
+    The results list alone — also the body a panel-mode Save or
+    Delete returns. Each row's Open button loads that record into
+    the edit form. Mirrors Views/Contacts/_Results.cshtml.
+*@
+@{
+    var panelSuffix = Context.Request.Query["panel"] == "1" ? "?panel=1" : "";
+}
+@if (Model.Businesses.Count == 0)
+{
+    <p class="mvc-empty">No businesses match.</p>
+}
+else
+{
+    <table class="mvc-list">
+        <thead>
+            <tr><th>Name</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var business in Model.Businesses)
+        {
+            <tr>
+                <td>@business.Name</td>
+                <td>
+                    <a class="btn btn-small" href="/BusinessesEdit/Open/@business.Id@(panelSuffix)" data-open-edit="@business.Id">Open</a>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

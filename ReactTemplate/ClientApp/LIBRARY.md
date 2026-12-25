@@ -1,0 +1,262 @@
+# PanelHost Library — boundary, inclusion, upgrade
+
+**Library version: 0.2.0** (Dec 24, 2026 — the Ask layer; 0.1.0 was the
+MVC panel host + manifest). The version constant also lives in code:
+`PANELHOST_LIBRARY_VERSION` in `src/agent/ask-core.ts`.
+
+## Repository layout (Dec 24, 2026 — the ClientApp restructure)
+
+The client is its own app project INSIDE the MVC project tree —
+it no longer sits at the repository root:
+
+```
+react-view-template/
+  ReactTemplate/
+    ReactTemplate.sln          the solution (contains the one project)
+    ReactTemplate.csproj       the MVC project (net8.0)
+    Program.cs, Controllers/, Views/, wwwroot/, …
+    ClientApp/                 the React client app (its own project)
+      package.json, package-lock.json, vite.config.ts, index.html
+      src/                     the shell (library half lives here)
+      tests/                   the vitest/bun test suite
+      scripts/                 the entity-test generator
+  tests-ef/                    test-only EF verification (never shipped)
+  samples/                     the tiny sample host
+```
+
+**Launching (two projects, two processes — development):**
+
+```
+cd ReactTemplate        && dotnet run            # MVC app on :5180
+cd ReactTemplate/ClientApp && npm run dev        # Vite shell on :5173 (pinned, strictPort)
+```
+
+**Publishing (production):** `dotnet publish` on the MVC project
+ONLY — the publish targets IN `ReactTemplate.csproj` run
+`npm ci` + `npm run build` in ClientApp and include the built
+(minified) output in the publish folder via `wwwroot`. There is
+no separate manual client-build step, and plain `dotnet build` /
+`dotnet run` never run npm. Paths in this document written as
+`src/…` are relative to `ReactTemplate/ClientApp/`.
+
+This document defines the **standalone library** built across the
+Dec 24, 2026 work: panel logic, manifest handling, the entity/ER
+machinery, and the Ask layer. The **React View Template is the
+reference host** — it includes the library in-tree, and the library
+must stay liftable into other hosts (above all the Dashboard-based
+implementation) without surgery. The boundary rule: library files
+never import host-specific code; everything host-specific arrives
+through the seams listed under "What a host supplies".
+
+## What is in the library
+
+### Server half — `ReactTemplate/Agent/` + `ReactTemplate/Auth/` (C#, net8.0)
+
+| File | Role |
+|---|---|
+| `AgentContract.cs` | The contract declaration: entities (from the panel manifest), fields, operations, write flags, per-entity updatable-by roles. The contract, the Ask tools, and the system prompt are ALL built from it. |
+| `AgentDispatcher.cs` | The one execution path for contract operations (the Dashboard `IAskBridge` analog), over the host's repositories. |
+| `AgentParams.cs` | JSON parameter reading for agent calls. |
+| `AskSettings.cs` | `AiSettings` + `AskSettings` (the confirmation-gate settings) + `AskGate` (the pure gate decision). |
+| `ContractTool.cs` | One contract operation as an `IChatClient` function tool, built from the declaration; write tools pass the gate first. |
+| `DirectiveTool.cs` | A panel-directive tool: records a directive the shell executes in the browser. |
+| `AskService.cs` | Prompt → function calling → dispatch/directives → summary; the designed system prompt, built from the contract + settings. |
+| `StubChatClient.cs` | The scripted `IChatClient` test double (deterministic grammar; no live model needed). |
+| `../Auth/PanelHostAuth.cs` | The auth startup call (`builder.AddPanelHostAuth()`): registers the sign-in mechanism for `Auth:Mode` (cookie default / windows Negotiate / none), installs the access gate (fallback policy: every endpoint requires sign-in), and SEEDS the library's two test users (supervisor + regular, each with a default panel set) — hosts write no seeding code. |
+| `../Auth/EmployeeDirectory.cs` | The seeded employee store the sign-in identity maps to (name + role claims + the per-user default panel set). Production swap point: back `FindByAccount` with the host's real employee store. |
+| `../Schema/` (Phase 3, Dec 24, 2026) | The schema pipeline: `EntitySchema.cs` (the entity-document model — fields carry type, required, and `hasDefault` for database-filled columns), `SchemaIntrospector.cs` (EF→entity-JSON: information_schema → document, pure builder), `SchemaStore.cs` (the served document + its config-driven paths), `EntityMapping.cs` (mapping overrides over the document; validation), `SchemaRefresh.cs` (structure-wins merge with flagged overrides), `SchemaStartup.cs` (the opt-in startup refresh, `Schema:RefreshOnStartup`, default off), `DirectEntityService.cs` (master-detail reads/writes against the document), `SchemaController.cs` (`/Schema/Entities`, `/Schema/Data/{key}`). |
+| `../Support/PanelChangeHub.cs` (Phase 3) | The server→shell push: native WebSockets (no SignalR), notification-only (`{ entity, event }` in the manifest's changedEvent vocabulary). The EF repositories and the direct-entity service call `NotifyChanged` after a successful write; the endpoint is mapped in `Program.cs` at `/Panels/Events` behind the data-surface auth rule. |
+| `../Agent/RawSelect.cs` + `../Agent/AskImage.cs` + `../Agent/AskFile.cs` (Phase 3) | The Ask attachments: a raw SELECT prompt runs read-only on the PanelDb connection and returns a table (guard rejects writes/DDL/multi-statements; NO result cap); an image rides the prompt as IChatClient image content; an .xlsx/.docx is parsed server-side (ExcelDataReader / DocumentFormat.OpenXml) — content feeds the prompt as text, and an .xlsx with an import target maps rows onto an entity through the schema mapping and writes through the contract dispatcher under the gate. |
+| `../Controllers/ExportController.cs` + `../Support/OpenXmlExport.cs` + `../Support/PdfReport.cs` (Phase 3) | Server-side downloads: entity full-set .xlsx/.docx, Ask-table exports, and the chart report (xlsx: report sheet with a native Excel chart + summary, plus the data sheet; pdf: QuestPDF report with the chart drawn as SVG + summary + full list; docx: summary + list). Full data sets, no cap. |
+
+Host-side adapters that are NOT library (they bind the library to
+this host): `Controllers/AskController.cs`, `Controllers/AccountController.cs` (the test-user sign-in page — the production host replaces it at the swap point), the `AgentController`
+extension, the `Program.cs` registrations, `appsettings.json`'s
+`Ai`/`Ask` sections, and the repositories/view models the
+dispatcher runs over.
+
+### Shell half — `src/agent/`, parts of `src/panels/`, `src/store/`
+
+| File | Role |
+|---|---|
+| `src/agent/ask-core.ts` | Pure Ask logic: settings shape (incl. the Surface visibility flag), the three panel categories + verb sets, panel-name addressing, the manifest-driven surface, the form field model + bulk operations, the validation readout parser, the gate mirror. No React/DOM/store imports. |
+| `src/agent/ask-panels.ts` | The browser executor for Ask directives: panel-handle registry, rendered-form field I/O, directive execution through the openers/facade. |
+| `src/agent/ask-client.ts` | The `/Agent/Ask` HTTP client: discovery/settings cache, response application. |
+| `src/agent/ask-voice.ts` | The Ask voice controls' logic: speakAnswer (ported from the Dashboard Ask panel) + dictation over the Web Speech APIs. |
+| `src/agent/AskVoiceControls.tsx` | The mic + speaker buttons (presentational; the Ask block owns the wiring). |
+| `src/panels/mvc-manifest.ts` | Manifest types, parser (with named problems), built-in fallback entities, the manifest cache, the compatibility status. |
+| `src/panels/mvc-core.ts` | Generic panel machinery over the manifest: URLs, descriptors, panel ids, the changed bus, launcher sections + related entries, the related-entities structure. |
+| `src/panels/mvc-bodies.tsx` | The generic master/edit Dockview bodies (fragment hosting, cache integration, Ask handle registration, processing overlay, the standard error state). |
+| `src/panels/diagnostics-core.ts` + `src/panels/diagnostics.tsx` | The diagnostics summary/render (pure) and the Diagnostics panel body. |
+| `src/panels/user-profile.ts` | The signed-in profile (`/Account/Me`): the employee's role + default panel set, and the launcher-section filtering by that set. |
+| `src/store/panelDataSlice.ts` | The Redux fragment cache + per-panel loading flags. No record cap anywhere (Dec 24, 2026 correction — full result sets; rendering may page/stream, data is never truncated). |
+| `src/store/logSlice.ts` + `src/store/log.ts` | The library log (bounded ring buffer in Redux) and its write bridge (`libraryLog`). |
+| `src/store/refreshQueueSlice.ts` + `src/panels/refresh-queue.ts` (Phase 3) | The refresh queue: FIFO, concurrency cap 2, same-panel coalescing, per-panel status (`selectPanelStatus` / `panelStatusText`). Refreshes (reads) only — writes are never queued. |
+| `src/panels/panel-events.ts` (Phase 3) | The shell's push client: native WebSocket to `/Panels/Events`; notifications publish onto the changed bus, whose subscribers enqueue refreshes through the queue. Reconnects on its own; the shell works without it. |
+| `src/panels/ExportMenu.tsx` + `src/panels/export-client.ts` (Phase 3) | The download control: a small toolbar icon with a tooltip (never a large button) opening the format list; the client fetches the server-generated file as a blob and saves it. On chart panels it exports the chart report (chart + summary + full underlying list). |
+| `src/schema/` (Phase 3) | The client schema modules: `entity-schema.ts` (document parser/cache), `entity-mapping.ts` (overrides + validation, mirroring the server), `schema-refresh.ts` (the merge), `schema-refresh-run.ts` (the shell-triggered refresh task), `er-diagram-core.ts` + `er-diagram.tsx` (the Entity Diagram panel), `direct-entity-core.ts` + `direct-entity.tsx` (the direct entity panel), `related-entities.ts`, `charts.ts` + `chart-view.tsx` (dependency-free SVG charts), `schema-openers.ts`. The canonical document + mapping ship as `src/schema/entity-schema.json` / `entity-mapping.json`, mirroring `ReactTemplate/Schema/`. |
+
+Host-side shell code that is NOT library: the launcher component
+itself (it hosts the library's sections + Ask box), the Dockview
+binding, the layout slice (the library's modes extend its
+`LayoutMode` type — see the delivery notes), and the predefined
+panel bodies.
+
+## What a host supplies
+
+1. **Configuration** — the `Ai` section (`Provider`/`Endpoint`/
+   `Model`/`ApiKey`), the `Ask` section
+   (`RequireConfirmationForUpdates`, `ConfirmerRole`,
+   `SaveConfirmationDialog`, `Surface`), and the `Auth` section
+   (`Mode`: cookie/windows/none) in the host's configuration;
+   plus the ONE library startup call
+   `builder.AddPanelHostAuth()` in `Program.cs`, which seeds
+   the library's test user — a production host additionally
+   supplies its real employee store behind
+   `EmployeeDirectory.FindByAccount`.
+2. **Contract endpoints** — `GET /Panels/Manifest`,
+   `GET /Agent/Contract`, `POST /Agent/Dispatch`,
+   `POST + GET /Agent/Ask` (the library's controllers pattern;
+   a host with its own routing mounts the same shapes).
+3. **Repositories / data layer** — the dispatcher's constructor
+   takes the host's per-entity repositories (search/get/add/
+   update/delete) and its form view models (validation). The
+   reference implementation is EF Core over the host's
+   configured connection string (`GetConnectionString("PanelDb")`
+   — the value lives in the host's configuration only, never in
+   the repo), repositories behind the same interfaces
+   (`Data/PanelDbContext.cs` + `Services/EfRepositories.cs`).
+   There is no in-memory runtime fallback.
+4. **The manifest declaration** — the host MVC project's
+   `PanelManifest` (entities, URLs, relations).
+5. **A launcher hook** — a place in the host's navigation for the
+   two launcher sections (certified + dynamic), the Related
+   block, and the Ask box; and the Redux store registration of
+   `panelDataSlice` and `logSlice` (one line each in the host's
+   root reducer) plus the one-line `registerLogDispatch` call.
+6. **CSS** — the shell styles for fragments, the processing
+   overlay, and the Ask box (in the reference host:
+   `src/styles/mvc-contacts.css` + the marked block in
+   `src/styles/shell.css`).
+
+## Add a feature to the library
+
+1. Put the new code in the library files above (a new file in the
+   same folders if it is a new concern); keep it free of
+   host imports — host facts arrive through the seams.
+2. If the feature needs a new host seam, add it to "What a host
+   supplies" here AND to the reference host in the same change.
+3. Add a use case to `USE-CASES-ask-panels.md` (the blank
+   template at its top) and tests written from it; no scenario
+   without a test. For a new ENTITY: its test cases are
+   generated, not hand-written — add the entity definition,
+   then run `bun scripts/generate-entity-tests.ts` (the
+   generated file's freshness check fails until every entity
+   has its generated tests).
+4. Bump the library version (here + `PANELHOST_LIBRARY_VERSION`)
+   and note the feature in the phase's delivery note, with the
+   per-file status markers (new / existing-extended /
+   existing-unchanged) and the Copilot reintegration inventory
+   updated.
+
+## Packaging rule — node_modules NEVER ships
+
+**No deployment artifact or delivered package ever includes
+`node_modules`** (the PayLedger artifact-quota lesson, Dec 24,
+2026). The shell is delivered as source + a built `dist/`; the
+consumer runs `npm install` (or `bun install`) on their side.
+Any packaging script, CI artifact, or zip that finds itself
+carrying `node_modules` is wrong — exclude it explicitly and
+verify the artifact's contents before publishing.
+
+## Hosting arrangements — two first-class shapes
+
+1. **Separate shell (development arrangement).** The React
+   shell runs on its own dev server (Vite, :5173) and fetches
+   fragments cross-origin from the MVC app (:5180) under the
+   dev CORS policy. `VITE_MVC_BASE_URL` names the MVC origin.
+   This is the reference host's working arrangement.
+2. **In-MVC hosting (same-origin, THE production deployment
+   arrangement).** The MVC project deploys the React app — not
+   the other way around: build the shell (`npm run build`),
+   copy `dist/` into the MVC project's `wwwroot/`, and publish
+   the MVC project ONCE; the single publish carries both. Set
+   `VITE_MVC_BASE_URL` to the app's own origin (or empty for
+   relative URLs) at shell build time; drop the dev CORS policy
+   (same-origin needs none); the antiforgery cookie flows
+   without cross-origin credential handling. The manifest
+   spec's same-origin arrangement is this one.
+
+Both arrangements run the identical library code — only the
+base URL and the CORS policy differ.
+
+## Include the library in an existing project
+
+1. Copy the server half (`ReactTemplate/Agent/`) into the host's
+   web project (net8.0; add the `Microsoft.Extensions.AI` +
+   `Microsoft.Extensions.AI.OpenAI` package references, 10.3.0).
+2. Copy the shell half (the files in the table) into the host's
+   client tree; register `panelDataSlice` in the host's store.
+3. Supply the host seams: configuration sections, the manifest
+   declaration for the host's entities, the dispatcher
+   registrations over the host's repositories, the controllers
+   (adapted to the host's routing), and the launcher hook.
+4. Run the library's test files against the host's tree; then the
+   host's own suite.
+
+## Create a NEW project from this library
+
+1. Scaffold a net8.0 ASP.NET Core MVC project and a Vite + React
+   + Redux Toolkit shell (the reference host's `package.json`
+   dependency set is the known-good one: dockview 8.11.1,
+   @reduxjs/toolkit 2.x, react 19).
+2. Copy BOTH library halves in (steps 1–2 of "Include").
+3. Write the new project's `PanelManifest` for its entities and
+   one MVC form pair per entity (the Contacts pattern: master +
+   edit controllers, dual-mode actions, in-memory or real
+   repository).
+4. Register the repositories + dispatcher + Ask services in
+   `Program.cs` (the reference host's block is copyable as-is),
+   add the `Ai`/`Ask` configuration sections (empty `Ai` = the
+   not-configured answer; `Ai:Provider = "stub"` for the demo).
+5. Mount the launcher sections + Ask box in the new shell's
+   navigation; include the library CSS.
+6. Verify: build both halves, run the library tests, curl the
+   manifest + contract + Ask (stub) endpoints, click through one
+   create flow.
+7. Deploy the production arrangement: build the shell, copy
+   `dist/` into the MVC project's `wwwroot/`, set
+   `VITE_MVC_BASE_URL` to the app's own origin (or empty) when
+   building the shell, remove the dev CORS policy, and publish
+   the MVC project once — it carries the React app with it.
+   The delivered artifact contains no `node_modules`
+   (packaging rule, above).
+
+## Upgrade the reference project when the library changes
+
+1. Diff the library files (the tables above) between the old and
+   new library versions; host files change ONLY where a seam
+   changed (a new configuration key, a new supplied item).
+2. Copy the changed library files over the reference host's
+   copies, file by file; never overwrite a host adapter
+   (`Program.cs`, controllers, launcher) wholesale — merge the
+   seam changes into it.
+3. Apply any configuration additions to `appsettings.json` (new
+   keys ship with defaults that preserve current behavior).
+4. Run the full suite (`bun test`), `npm run build`, `oxlint`,
+   `dotnet build`, and the delivery note's curl checks.
+5. Update the version constant and this file's version line.
+6. For the production (in-MVC) deployment, rebuild the shell
+   and re-copy `dist/` into `wwwroot/` as part of the same
+   upgrade, then publish the MVC project once; the deploy
+   artifact still excludes `node_modules`.
+
+## Deliberate non-features
+
+- **No undo.** Layout history in this library means only that
+  panels can be closed and reopened (restored from the persisted
+  envelope). No action-undo exists or is planned (Ojas,
+  Dec 24, 2026).
+- **No runtime external API calls** for entity data: schemas are
+  read at coding time and generated into real code (see
+  DELIVERY-schema-forms.md).

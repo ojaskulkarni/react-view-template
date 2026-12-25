@@ -31,8 +31,12 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+          cache-dependency-path: ReactTemplate/ClientApp/package-lock.json
 
+      # ClientApp restructure (Dec 24, 2026): the client lives in
+      # ReactTemplate/ClientApp — build and artifact paths follow it.
       - name: Build the Vite app into dist/
+        working-directory: ReactTemplate/ClientApp
         run: |
           npm ci
           npm run build
@@ -41,8 +45,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: vite-app
-          retention-days: 1
-          path: dist
+          path: ReactTemplate/ClientApp/dist
 
   deploy:
     runs-on: ubuntu-latest

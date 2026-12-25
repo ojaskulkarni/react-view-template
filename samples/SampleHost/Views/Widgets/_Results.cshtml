@@ -1,0 +1,33 @@
+@model SampleHost.ViewModels.WidgetsIndexViewModel
+@*
+    The results list alone — also the body a panel-mode Save or
+    Delete returns. Each row's Open link loads that record into
+    the edit form.
+*@
+@{
+    var panelSuffix = Context.Request.Query["panel"] == "1" ? "?panel=1" : "";
+}
+@if (Model.Widgets.Count == 0)
+{
+    <p class="mvc-empty">No widgets match.</p>
+}
+else
+{
+    <table class="mvc-list">
+        <thead>
+            <tr><th>Name</th><th>Category</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var widget in Model.Widgets)
+        {
+            <tr>
+                <td>@widget.Name</td>
+                <td>@widget.Category</td>
+                <td>
+                    <a class="btn btn-small" href="/WidgetsEdit/Open/@widget.Id@(panelSuffix)" data-open-edit="@widget.Id">Open</a>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

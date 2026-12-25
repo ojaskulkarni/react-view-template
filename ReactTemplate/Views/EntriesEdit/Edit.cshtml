@@ -1,0 +1,6 @@
+@model ReactTemplate.ViewModels.EntryFormViewModel
+@{
+    ViewData["Title"] = Model.Id == 0 ? "New entry" : "Edit entry";
+}
+<partial name="_EditForm" model="Model" />
+<p><a asp-controller="Entries" asp-action="Index">Back to entries</a></p>

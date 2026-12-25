@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - ReactTemplate</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <header class="rt-header">
+        <span class="rt-brand">ReactTemplate</span>
+        <nav><a asp-controller="Contacts" asp-action="Index">Contacts</a> <a asp-controller="Businesses" asp-action="Index">Businesses</a> <a asp-controller="Users" asp-action="Index">Users</a> <a asp-controller="Periods" asp-action="Index">Periods</a></nav>
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <span class="rt-user">@User.Identity.Name</span>
+            <form method="post" asp-controller="Account" asp-action="Logout" class="rt-logout">
+                <button type="submit" class="btn btn-small">Sign out</button>
+            </form>
+        }
+        else
+        {
+            <nav><a asp-controller="Account" asp-action="Login">Sign in</a></nav>
+        }
+    </header>
+    <main class="rt-main">
+        @RenderBody()
+    </main>
+</body>
+</html>

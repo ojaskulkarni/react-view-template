@@ -1,0 +1,66 @@
+@model ReactTemplate.ViewModels.PaymentRecordFormViewModel
+@*
+    The payment-record edit fragment (Dec 24, 2026) — NEW,
+    Phase 3: exactly ONE form (fragments never nest forms),
+    Tag Helpers throughout, the antiforgery token riding in
+    the form, server validation authoritative. Save adds a
+    new payment record (Id 0, from New) or modifies the opened
+    one; Delete (existing records only) is its own small form
+    beside it. No scripts — the shell owns scripting for
+    injected fragments, and standalone the form is a plain
+    full-page post. Mirrors Views/ContactsEdit/_EditForm.cshtml.
+    The form is slim by design: the split locators and paid_at
+    are record columns, not form fields.
+*@
+<section class="payment-record-edit">
+    <h2>@(Model.Id == 0 ? "New payment record" : "Edit payment record")</h2>
+    <form method="post" asp-controller="PaymentRecordsEdit" asp-action="Save" data-mvc-form>
+        <input type="hidden" asp-for="Id" />
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+        <div class="field">
+            <label asp-for="Kind"></label>
+            <input asp-for="Kind" />
+            <span asp-validation-for="Kind" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Part"></label>
+            <input asp-for="Part" />
+            <span asp-validation-for="Part" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="PeriodId"></label>
+            <input asp-for="PeriodId" />
+            <span asp-validation-for="PeriodId" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Item"></label>
+            <input asp-for="Item" />
+            <span asp-validation-for="Item" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="AccountId"></label>
+            <input asp-for="AccountId" />
+            <span asp-validation-for="AccountId" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Amount"></label>
+            <input asp-for="Amount" />
+            <span asp-validation-for="Amount" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="PaidDate"></label>
+            <input asp-for="PaidDate" />
+            <span asp-validation-for="PaidDate" class="field-error"></span>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn">Save</button>
+        </div>
+    </form>
+    @if (Model.Id != 0)
+    {
+        <form method="post" asp-controller="PaymentRecordsEdit" asp-action="Delete" class="payment-record-delete" data-mvc-form>
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-danger">Delete</button>
+        </form>
+    }
+</section>

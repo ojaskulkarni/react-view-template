@@ -1,0 +1,6 @@
+@model ReactTemplate.ViewModels.PeriodFormViewModel
+@{
+    ViewData["Title"] = Model.Id == 0 ? "New period" : "Edit period";
+}
+<partial name="_EditForm" model="Model" />
+<p><a asp-controller="Periods" asp-action="Index">Back to periods</a></p>

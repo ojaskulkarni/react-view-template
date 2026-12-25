@@ -1,0 +1,37 @@
+@model SampleHost.ViewModels.WidgetFormViewModel
+@*
+    The edit fragment: exactly ONE save form (fragments never
+    nest forms), Tag Helpers throughout, the antiforgery token
+    riding in the form, server validation authoritative. Delete
+    (existing records only) is its own small form beside it.
+    The validation spans carry data-valmsg-for — the Ask layer's
+    hands-free readout parses field -> message from them.
+    No scripts.
+*@
+<section class="mvc-edit">
+    <h2>@(Model.Id == 0 ? "New widget" : "Edit widget")</h2>
+    <form method="post" asp-controller="WidgetsEdit" asp-action="Save" data-mvc-form>
+        <input type="hidden" asp-for="Id" />
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+        <div class="field">
+            <label asp-for="Name"></label>
+            <input asp-for="Name" />
+            <span asp-validation-for="Name" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Category"></label>
+            <input asp-for="Category" />
+            <span asp-validation-for="Category" class="field-error"></span>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn">Save</button>
+        </div>
+    </form>
+    @if (Model.Id != 0)
+    {
+        <form method="post" asp-controller="WidgetsEdit" asp-action="Delete" class="mvc-delete" data-mvc-form>
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-danger">Delete</button>
+        </form>
+    }
+</section>

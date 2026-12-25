@@ -1,0 +1,384 @@
+/* React View Template — app shell layout.
+   The shell is a full-viewport column: the header band on top,
+   then a row — launcher on the left, the panel surface filling
+   the rest. The surface element IS the desktop area the binding
+   measures, so it must have a real height: the flex chain below
+   (100vh → flex:1 → min-height:0) is what guarantees it.
+   Panel-content styling lives in responsive.css; this file is
+   only the frame. */
+
+.app-shell { display: flex; flex-direction: column; height: 100vh; }
+.app-shell .app-header { margin: 12px 12px 0; flex: none; }
+.app-body { flex: 1; display: flex; min-height: 0; padding: 12px; gap: 12px; }
+
+/* Launcher — the left side view / menu. */
+.launcher { width: 232px; flex: none; display: flex; flex-direction: column; gap: 14px;
+  background: #fff; border: 1px solid var(--line); border-radius: 14px;
+  padding: 14px; box-shadow: var(--card-shadow); overflow-y: auto; }
+.launcher-panels { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.launcher-panels button { width: 100%; text-align: left; }
+.launcher-open h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); }
+.launcher-dynamic h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); }
+.launcher-related h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); }
+.launcher-related ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.launcher-related li { display: flex; gap: 6px; align-items: stretch; }
+.launcher-related li > button:first-child { flex: 1; text-align: left; border: 1px solid var(--line);
+  background: #fff; color: var(--ink); border-radius: 10px; padding: 8px 12px; cursor: pointer;
+  min-height: 40px; display: flex; flex-direction: column; gap: 2px; font: inherit; }
+.launcher-related li > button:first-child:hover { background: var(--ui-hover-bg); }
+.launcher-related-create { border: 1px solid var(--line); background: #fff; color: var(--ink);
+  border-radius: 10px; padding: 8px 10px; cursor: pointer; font: inherit; white-space: nowrap; }
+.launcher-related-create:hover { background: var(--ui-hover-bg); }
+.launcher-open ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.launcher-open button { width: 100%; text-align: left; border: 1px solid var(--line);
+  background: #fff; color: var(--ink); border-radius: 10px; padding: 8px 12px; cursor: pointer;
+  min-height: 40px; display: flex; flex-direction: column; gap: 2px; font: inherit; }
+.launcher-open button:hover { background: var(--ui-hover-bg); }
+.launcher-open button.on { background: #46648c; color: #fff; border-color: #46648c; font-weight: 700; }
+.launcher-open button.on .sub { color: #dbe4f0; }
+.launcher-layout { margin-top: auto; position: relative; }
+.launcher-layout > button { width: 100%; border: 1px solid var(--line); background: #fff;
+  color: var(--ink); border-radius: 999px; padding: 9px 16px; cursor: pointer; min-height: 42px; font: inherit; }
+.launcher-layout > button:hover { background: var(--ui-hover-bg); }
+.launcher-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px);
+  background: #fff; border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: var(--card-shadow); padding: 6px; display: flex; flex-direction: column; gap: 4px; z-index: 40; }
+.launcher-menu button { border: 0; background: transparent; color: var(--ink); text-align: left;
+  padding: 9px 12px; border-radius: 8px; cursor: pointer; min-height: 40px; font: inherit; }
+.launcher-menu button:hover { background: var(--ui-hover-bg); }
+
+/* Panel surface — the desktop area. Dockview's root fills it. */
+.panel-surface { flex: 1; min-width: 0; position: relative; background: #fff;
+  border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  box-shadow: var(--card-shadow); }
+.panel-surface > div { height: 100%; }
+
+/* Panel bodies scroll inside the panel, never the page. */
+.view-panel { height: 100%; overflow: auto; padding: 12px; }
+.view-panel-body { margin-bottom: 0; }
+
+/* The framework header-action slot: the template's maximize /
+   close pair. */
+.rvt-header-actions { display: flex; gap: 2px; align-items: center; height: 100%; }
+.rvt-header-actions button { border: 0; background: transparent; color: inherit; cursor: pointer;
+  width: 28px; height: 28px; border-radius: 6px; font-size: 13px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; }
+.rvt-header-actions button:hover { background: var(--ui-hover-bg); }
+.rvt-header-actions button:disabled { opacity: .4; cursor: default; }
+
+/* Launcher toggle + drawer (App.tsx): whenever a panel is
+   open, the host renders no launcher column — the placement is
+   derived from the open-panel count (store/layoutSlice.ts's
+   launcherPlacement), at EVERY width, so these classes need no
+   media query. The toggle is a small pill fixed over the
+   surface's lower-left corner: it overlays the content and
+   reserves no layout space (it replaced the 52px placeholder
+   bar the mobile shell first shipped — a bar still ate width).
+   The drawer is the launcher itself in a fixed overlay at the
+   left, over a dimmed backdrop; the launcher inside keeps its
+   232px column, capped so a sliver of backdrop stays tappable
+   on a narrow phone. */
+.launcher-toggle { position: fixed; left: 24px; bottom: 24px; z-index: 50;
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; min-height: 42px;
+  border: 1px solid var(--line); background: #fff; color: var(--ink);
+  border-radius: 999px; box-shadow: var(--card-shadow); cursor: pointer; font: inherit; }
+.launcher-toggle:hover { background: var(--ui-hover-bg); }
+.launcher-toggle > span:first-child { font-size: 16px; line-height: 1; }
+.launcher-backdrop { position: fixed; inset: 0; background: rgba(28, 35, 51, .38); z-index: 60; }
+.launcher-drawer { position: fixed; top: 0; left: 0; bottom: 0; z-index: 61;
+  display: flex; flex-direction: column; padding: 12px 0 12px 12px; }
+.launcher-drawer .launcher { flex: 1; min-height: 0; max-width: calc(100vw - 64px); }
+/* The drawer's drag handle: a slim strip across the top of
+   the drawer, above the launcher card, carrying a centered
+   grip pill (light, shadowed — it sits over the dimmed
+   backdrop, not over the card). Only this strip starts a
+   drag (App's pointer handlers); touch-action: none keeps a
+   touch drag from scrolling instead. The dragged offset is a
+   transform on .launcher-drawer itself, applied inline by
+   App from the ui slice — no rule here sets it. */
+.launcher-drawer-handle { flex: none; height: 22px; margin-bottom: 8px; cursor: grab;
+  touch-action: none; display: flex; align-items: center; justify-content: center; }
+.launcher-drawer-handle::before { content: ""; width: 46px; height: 5px; border-radius: 999px;
+  background: rgba(255, 255, 255, .9); box-shadow: 0 1px 5px rgba(28, 35, 51, .45); }
+.launcher-drawer-handle:active { cursor: grabbing; }
+
+/* ------------------------------------------------ step 4 bodies
+   The POC panels' own styling: sign-in block, editable grids,
+   progress, search. Panel-content layout rules (cards, tables)
+   stay in responsive.css; this is the step-4 layer on top. */
+
+/* Launcher sign-in block. */
+.launcher-auth { display: flex; flex-direction: column; gap: 6px; }
+.launcher-auth h3 { margin: 0; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); }
+.launcher-auth .sub { margin: 0; }
+.launcher-auth button { width: 100%; text-align: left; border: 1px solid var(--line);
+  background: #fff; color: var(--ink); border-radius: 10px; padding: 8px 12px;
+  cursor: pointer; min-height: 40px; font: inherit; }
+.launcher-auth button:hover { background: var(--ui-hover-bg); }
+.launcher-auth button .sub { color: var(--muted); }
+
+/* Layout menu: separator + the current-mode marker. */
+.launcher-menu-sep { border-top: 1px solid var(--line); margin: 4px 2px; }
+.launcher-menu button.on { background: var(--ui-hover-bg); font-weight: 700; }
+
+/* Contact no-access state, where the surface would be. */
+.no-access { flex: 1; min-width: 0; margin-bottom: 0; }
+
+/* Panel form controls: one quiet style for every grid. Step 5:
+   controls carrying Bootstrap classes (.form-control / .form-select
+   / .btn) are Bootstrap's to style — these fallback rules now
+   apply only to unclassed controls, so the two systems never
+   fight over the same element. */
+.panel-section input:not(.form-control), .panel-section select:not(.form-select) { border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 8px; font: inherit; background: #fff; color: var(--ink); max-width: 100%; }
+.panel-section button:not(.btn):not(.link-btn) { border: 1px solid var(--line); background: #fff; color: var(--ink);
+  border-radius: 8px; padding: 6px 12px; cursor: pointer; min-height: 36px; font: inherit; }
+.panel-section button:not(.btn):not(.link-btn):hover { background: var(--ui-hover-bg); }
+.panel-section button:not(.btn):not(.link-btn):disabled { opacity: .45; cursor: default; }
+
+/* A name that is a link to its record: button chrome removed,
+   link styling kept, for every role. */
+.panel-section .link-btn { border: 0; background: transparent; min-height: 0;
+  padding: 2px 0; color: var(--ui-accent); font-weight: 600; text-align: left; }
+.panel-section .link-btn:hover { background: transparent; text-decoration: underline; }
+
+.filter-box { margin: 0 0 10px; }
+.row-actions { white-space: nowrap; }
+.row-actions button + button { margin-left: 6px; }
+tr.row-clickable { cursor: pointer; }
+tr.row-clickable:hover td { background: var(--ui-hover-bg); }
+
+.add-row { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 12px; }
+.record-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0 4px; }
+.record-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.record-history { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-top: 12px; }
+.record-history summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+
+/* Save feedback + failures. */
+.saved-note { color: #177245; font-weight: 700; margin-left: 10px; }
+.save-error { color: var(--ui-danger); font-weight: 600; }
+
+/* Status badges: the TEXT is the status; color only supports it
+   (user-friendliness item 1 — never color alone). */
+.badge-draft { background: var(--warn-bg); color: #8a6400; }
+.badge-reviewed { background: #e3ecf9; color: #20509e; }
+.badge-complete { background: var(--ok-bg); color: #177245; }
+
+/* Workflow progress: bar + the count as text beside it. Step 5:
+   the bar itself is Bootstrap's .progress / .progress-bar now;
+   the old custom .progress-bar / .progress-fill rules were
+   removed because, loading after Bootstrap, they would have
+   restyled Bootstrap's inner bar (fixed 90px width, alt-surface
+   background) and hidden the fill. .progress-wrap stays — it is
+   the layout hook that pairs the bar with its text label. */
+.progress-wrap { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Workflow overview (step 5): the bullet list at the top of the
+   workflow panel — one bullet per business; the name selects
+   that business's workflow, the selected bullet is bold. */
+.workflow-overview { margin: 10px 0 2px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+
+/* Workflow panel header row: selector, progress, back, saved. */
+.workflow-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 10px 0 6px; }
+.workflow-head .spacer { flex: 1; }
+
+/* Step attachments (documents on workflow step 3): the block
+   sits in a full-width row under the step's row, on the alt
+   surface so it reads as part of the step, not a new table.
+   The dashed outline is the drag-over state of the drop zone
+   (admin only — the handlers are inert for read-only roles). */
+tr.attachment-row > td { background: var(--ui-surface-alt); }
+.step-attachments { padding: 4px 2px 2px; }
+.step-attachments.drag-over { outline: 2px dashed var(--ui-accent); outline-offset: -2px; }
+.attachments-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.attachments-table { margin-bottom: 4px; }
+
+/* Communication panel: the mail three-part layout — folders,
+   message list, reading pane — as a flex row that wraps on a
+   narrow panel instead of crushing any one part. */
+.mail-toolbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 10px 0 6px; }
+.mail-layout { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.mail-folders { flex: 0 0 150px; }
+.mail-list { flex: 1 1 230px; min-width: 200px; display: flex; flex-direction: column; gap: 4px; }
+.mail-reading { flex: 2 1 300px; min-width: 240px; }
+.mail-item { display: flex; flex-direction: column; gap: 1px; text-align: left; width: 100%;
+  border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px;
+  padding: 7px 10px; cursor: pointer; font: inherit; }
+.mail-item:hover { background: var(--ui-hover-bg); }
+.mail-item.on { border-color: var(--ui-accent); background: var(--ui-hover-bg); }
+.mail-item-top { display: flex; justify-content: space-between; gap: 8px; }
+.mail-item.unread .mail-item-top, .mail-item.unread .mail-item-subject { font-weight: 700; }
+.mail-body { white-space: pre-wrap; }
+.mail-compose { display: flex; flex-direction: column; gap: 8px; }
+.mail-compose label { display: flex; flex-direction: column; gap: 2px; font-weight: 600; }
+
+/* Contact directory: listings, not a grid — one block per
+   contact, name first, associations under it. */
+.directory-list { display: flex; flex-direction: column; gap: 8px; }
+.directory-entry { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.directory-entry-head { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+
+/* Compliance report summary header: counts as text, the
+   overall bar beside its percentage text (never color alone). */
+.compliance-summary { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin: 10px 0 4px; }
+
+/* Search panel. */
+.search-form { display: flex; gap: 10px; margin-bottom: 10px; }
+.search-form input { flex: 1; }
+.search-entities { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.search-entities button.on { background: #46648c; color: #fff; border-color: #46648c; font-weight: 700; }
+.search-group h3, .search-defaults-title { margin: 14px 0 6px; font-size: 13px; }
+
+/* Step 4 fix (Dec 19, 2026): the Dockview default tab renders its own
+   close (x) that calls panel.api.close() directly, bypassing the
+   facade's unsaved-edit guard. Hide it so the header close from
+   PANEL_HEADER_ACTIONS is the only close affordance and every close
+   goes through the guarded path. */
+.dv-default-tab-action { display: none; }
+
+/* Many-tab friendliness (Dec 23, 2026): with a lot of panels
+   open, a group's tab strip must stay usable — every tab
+   reachable, every title readable. Dockview's own rules
+   already keep tabs from shrinking (flex-shrink: 0) and give
+   the strip overflow: auto; these rules, scoped to this
+   template's surface, pin the rest down: the strip scrolls
+   horizontally only (a vertical scrollbar in a 35px header
+   helps no one), a tab never goes below a readable, tappable
+   minimum, and one long title caps out and ellipsizes instead
+   of eating the strip. Tabbed and docked groups share the
+   strip, and the rules are neutral-to-helpful for docked
+   groups (few tabs each) — nothing here is tabbed-only. The
+   binding completes the set: on activation it scrolls the
+   active tab into view (binding.tsx). */
+.panel-surface .dv-tabs-container { overflow-x: auto; overflow-y: hidden; }
+.panel-surface .dv-tab { min-width: 96px; max-width: 220px; overflow: hidden; }
+.panel-surface .dv-tab .dv-default-tab-content { overflow: hidden; text-overflow: ellipsis; }
+
+/* Per-panel PROCESSING indicator + Ask field highlight
+   (Dec 24, 2026): the overlay sits on top of the panel body
+   while the panel's Redux loading flag is set (panelDataSlice);
+   it renders only on genuine loads — a cached switch-back never
+   shows it. The panel body is the positioning context. */
+.view-panel-body { position: relative; }
+/* The per-panel refresh status line (Dec 24, 2026): each panel
+   shows its own queue-driven status — idle / queued / refreshing
+   / last-updated / error — at the top of the panel. Never a
+   page-level element; purely informational (no pointer
+   blocking, the panel stays interactive under it). */
+.panel-status-line {
+  font-size: 0.78rem;
+  color: var(--hatch-widget-muted, #555);
+  padding: 2px 0 4px;
+}
+/* The Ask raw-SELECT result table (Dec 24, 2026): the data is
+   complete (no cap); the wrapper scrolls as a rendering
+   detail. */
+.launcher-ask-table {
+  max-height: 260px;
+  overflow: auto;
+  margin-top: 4px;
+}
+.launcher-ask-table table {
+  font-size: 0.78rem;
+  margin-bottom: 0;
+}
+.panel-status-refreshing { color: var(--hatch-widget-accent, #b45309); }
+.panel-status-queued { color: var(--hatch-widget-accent, #b45309); }
+.panel-status-error { color: #b91c1c; }
+.panel-processing {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: color-mix(in srgb, var(--hatch-widget-bg, #fff) 72%, transparent);
+  color: var(--hatch-widget-muted, #555);
+  font-size: 0.9rem;
+  pointer-events: none;
+}
+.panel-processing-spinner {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: panel-processing-spin 0.8s linear infinite;
+}
+@keyframes panel-processing-spin {
+  to { transform: rotate(360deg); }
+}
+/* The Ask highlight flash on a field's row. */
+.ask-highlight {
+  outline: 2px solid var(--hatch-widget-accent, #d97706);
+  outline-offset: 2px;
+  transition: outline-color 0.3s ease;
+}
+
+/* The launcher's Ask box (Dec 24, 2026). */
+.launcher-ask { margin-top: 1rem; }
+.launcher-ask form { display: flex; gap: 0.35rem; }
+.launcher-ask input[type="text"] { flex: 1 1 auto; min-width: 0; }
+.launcher-ask-log { margin: 0.5rem 0 0; padding: 0; list-style: none; }
+.launcher-ask-log li { margin: 0.25rem 0; }
+.launcher-ask-log .ask-user { font-weight: 600; }
+.launcher-ask-pending { margin-top: 0.5rem; }
+
+/* Ask voice controls (Dec 24, 2026): the mic + speaker buttons
+   sit in the Ask form's row. */
+.ask-voice-controls { display: inline-flex; gap: 4px; margin-left: 4px; }
+.launcher-ask-compact { margin-top: 10px; }
+
+/* Export menu (Dec 24, 2026): the download control is subtle
+   by direction — a small icon button in the panel toolbar
+   with a tooltip; the format list is a compact dropdown. */
+.export-menu {
+  position: relative;
+  display: inline-block;
+  margin-left: auto;
+}
+.export-icon-btn {
+  background: none;
+  border: none;
+  padding: 3px 5px;
+  color: var(--bs-secondary-color, #6c757d);
+  cursor: pointer;
+  line-height: 1;
+  border-radius: 4px;
+}
+.export-icon-btn:hover {
+  color: var(--bs-body-color, #212529);
+  background: rgba(127, 127, 127, 0.12);
+}
+.export-menu-list {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 30;
+  display: block;
+  min-width: 130px;
+  background: var(--bs-body-bg, #fff);
+  border: 1px solid var(--bs-border-color, #dee2e6);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+  padding: 4px;
+}
+.export-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.export-menu-item:hover {
+  background: rgba(127, 127, 127, 0.12);
+}

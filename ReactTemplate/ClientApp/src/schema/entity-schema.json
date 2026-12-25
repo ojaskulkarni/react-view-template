@@ -1,0 +1,694 @@
+{
+  "version": 1,
+  "source": "ef-introspection",
+  "entities": [
+    {
+      "key": "contacts",
+      "title": "Contacts",
+      "schema": "rvt",
+      "table": "contacts",
+      "masterKey": "id",
+      "mvcEntity": "contacts",
+      "fields": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "required": true,
+          "hasDefault": true,
+          "isKey": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "phone",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "company",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "can_approve",
+          "type": "boolean",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "required": true,
+          "hasDefault": true
+        }
+      ],
+      "relations": []
+    },
+    {
+      "key": "businesses",
+      "title": "Businesses",
+      "schema": "rvt",
+      "table": "businesses",
+      "masterKey": "id",
+      "mvcEntity": "businesses",
+      "fields": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "required": true,
+          "hasDefault": true,
+          "isKey": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "required": true,
+          "hasDefault": true
+        }
+      ],
+      "relations": []
+    },
+    {
+      "key": "users",
+      "title": "Users",
+      "schema": "rvt",
+      "table": "users",
+      "masterKey": "id",
+      "mvcEntity": "users",
+      "fields": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "required": true,
+          "hasDefault": true,
+          "isKey": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "role",
+          "type": "text",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "contact_id",
+          "type": "bigint",
+          "required": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "required": true,
+          "hasDefault": true
+        }
+      ],
+      "relations": [
+        {
+          "field": "contact_id",
+          "referencesEntity": "contacts",
+          "referencesField": "id"
+        }
+      ]
+    },
+    {
+      "key": "periods",
+      "title": "Periods",
+      "schema": "rvt",
+      "table": "periods",
+      "masterKey": "id",
+      "mvcEntity": "periods",
+      "fields": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "required": true,
+          "isKey": true
+        },
+        {
+          "name": "business_id",
+          "type": "bigint",
+          "required": true
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "starts_on",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "ends_on",
+          "type": "date",
+          "required": false
+        }
+      ],
+      "relations": [
+        {
+          "field": "business_id",
+          "referencesEntity": "businesses",
+          "referencesField": "id"
+        }
+      ],
+      "definedBy": "ef-model"
+    },
+    {
+      "key": "employees",
+      "title": "Employees",
+      "schema": "rvt",
+      "table": "employees",
+      "masterKey": "id",
+      "mvcEntity": null,
+      "fields": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "isKey": true
+        },
+        {
+          "name": "account",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "role",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "panels",
+          "type": "text[]",
+          "required": true
+        }
+      ],
+      "relations": []
+    },
+    {
+      "key": "businessContacts",
+      "title": "Business Contacts",
+      "schema": "rvt",
+      "table": "business_contacts",
+      "masterKey": "id",
+      "mvcEntity": null,
+      "fields": [
+        {
+          "name": "business_id",
+          "type": "bigint",
+          "required": true,
+          "isKey": true
+        },
+        {
+          "name": "contact_id",
+          "type": "bigint",
+          "required": true,
+          "isKey": true
+        }
+      ],
+      "relations": [
+        {
+          "field": "business_id",
+          "referencesEntity": "businesses",
+          "referencesField": "id"
+        },
+        {
+          "field": "contact_id",
+          "referencesEntity": "contacts",
+          "referencesField": "id"
+        }
+      ]
+    },
+    {
+      "key": "workflowSteps",
+      "title": "Workflow Steps",
+      "schema": "rvt",
+      "table": "workflow_steps",
+      "masterKey": "id",
+      "mvcEntity": null,
+      "fields": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "required": true,
+          "hasDefault": true,
+          "isKey": true
+        },
+        {
+          "name": "business_id",
+          "type": "bigint",
+          "required": true
+        },
+        {
+          "name": "step_order",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "needs_scheduling",
+          "type": "boolean",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "scheduled_at",
+          "type": "timestamp with time zone",
+          "required": false
+        },
+        {
+          "name": "reviewed_by_contact_id",
+          "type": "bigint",
+          "required": false
+        },
+        {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "required": false
+        }
+      ],
+      "relations": [
+        {
+          "field": "business_id",
+          "referencesEntity": "businesses",
+          "referencesField": "id"
+        },
+        {
+          "field": "reviewed_by_contact_id",
+          "referencesEntity": "contacts",
+          "referencesField": "id"
+        }
+      ]
+    },
+    {
+      "key": "workflowHistory",
+      "title": "Workflow History",
+      "schema": "rvt",
+      "table": "workflow_history",
+      "masterKey": "id",
+      "mvcEntity": null,
+      "fields": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "required": true,
+          "hasDefault": true,
+          "isKey": true
+        },
+        {
+          "name": "business_id",
+          "type": "bigint",
+          "required": true
+        },
+        {
+          "name": "step_id",
+          "type": "bigint",
+          "required": true
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "snapshot_at",
+          "type": "timestamp with time zone",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "note",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "relations": [
+        {
+          "field": "business_id",
+          "referencesEntity": "businesses",
+          "referencesField": "id"
+        },
+        {
+          "field": "step_id",
+          "referencesEntity": "workflowSteps",
+          "referencesField": "id"
+        }
+      ]
+    },
+    {
+      "key": "entry",
+      "title": "Entry",
+      "schema": "public",
+      "table": "entries",
+      "masterKey": "id",
+      "mvcEntity": "entries",
+      "fields": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "required": true,
+          "hasDefault": true,
+          "isKey": true
+        },
+        {
+          "name": "period_id",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "account_id",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "entry_date",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "item",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "forecast",
+          "type": "numeric",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "adjustment",
+          "type": "numeric",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "locked",
+          "type": "boolean",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "paid_date",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "note",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "added_to_credit",
+          "type": "numeric",
+          "required": false
+        },
+        {
+          "name": "added_note",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "required": true,
+          "hasDefault": true
+        }
+      ],
+      "relations": [
+        {
+          "field": "period_id",
+          "referencesEntity": "payPeriod",
+          "referencesField": "id"
+        },
+        {
+          "field": "account_id",
+          "referencesEntity": "account",
+          "referencesField": "id"
+        }
+      ]
+    },
+    {
+      "key": "paymentRecord",
+      "title": "Payment Record",
+      "schema": "public",
+      "table": "payment_records",
+      "masterKey": "id",
+      "mvcEntity": "paymentRecords",
+      "fields": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "required": true,
+          "hasDefault": true,
+          "isKey": true
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "part",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "period_id",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "period_label",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "entry_index",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "split_index",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "entry_date",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "item",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "account_id",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "amount",
+          "type": "numeric",
+          "required": true
+        },
+        {
+          "name": "paid_date",
+          "type": "date",
+          "required": true
+        },
+        {
+          "name": "paid_at",
+          "type": "timestamp with time zone",
+          "required": true,
+          "hasDefault": true
+        }
+      ],
+      "relations": [
+        {
+          "field": "period_id",
+          "referencesEntity": "payPeriod",
+          "referencesField": "id"
+        }
+      ]
+    },
+    {
+      "key": "account",
+      "title": "Account",
+      "schema": "public",
+      "table": "accounts",
+      "masterKey": "id",
+      "mvcEntity": null,
+      "fields": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "isKey": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "balance",
+          "type": "numeric",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "credit_limit",
+          "type": "numeric",
+          "required": false
+        },
+        {
+          "name": "apr",
+          "type": "numeric",
+          "required": false
+        },
+        {
+          "name": "settlement_day",
+          "type": "smallint",
+          "required": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "required": true,
+          "hasDefault": true
+        }
+      ],
+      "relations": []
+    },
+    {
+      "key": "payPeriod",
+      "title": "Pay Period",
+      "schema": "public",
+      "table": "periods",
+      "masterKey": "id",
+      "mvcEntity": null,
+      "fields": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "isKey": true
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "anchor",
+          "type": "text",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "paycheck",
+          "type": "numeric",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "flex_share",
+          "type": "numeric",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "opening_balance",
+          "type": "numeric",
+          "required": false
+        },
+        {
+          "name": "room_note",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "sort_order",
+          "type": "integer",
+          "required": true,
+          "hasDefault": true
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "required": true,
+          "hasDefault": true
+        }
+      ],
+      "relations": []
+    }
+  ]
+}

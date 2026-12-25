@@ -1,0 +1,220 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ReactTemplate</RootNamespace>
+    <AssemblyName>ReactTemplate</AssemblyName>
+    <UserSecretsId>b9fead63-4823-45c2-8e05-cf054d60b0bf</UserSecretsId>
+  </PropertyGroup>
+
+  <!-- Ask layer (Dec 24, 2026): Microsoft.Extensions.AI with function
+       calling over the agent contract; the OpenAI-compatible client
+       package supplies the provider IChatClient. Both are net8.0
+       builds — the whole template targets .NET 8. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.AI" Version="10.3.0" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.3.0" />
+    <!-- Authentication (Dec 24, 2026, auth rework): the sign-in
+         cookie is the in-box ASP.NET Core cookie authentication
+         scheme (no package). The only auth package is Negotiate —
+         the PREFERRED network (Windows) sign-in, enabled by host
+         configuration (Auth:Mode = "windows"). The earlier
+         Identity/EF Core fallback implementation was removed on
+         Ojas's refinement: create-account is a documented
+         fallback design (§22), not a second implementation. -->
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="8.0.34" />
+    <!-- Data layer (Dec 24, 2026): EF Core with the Npgsql
+         provider — the ONE data path, over the configured
+         connection string (ConnectionStrings:PanelDb, host
+         configuration only; the value is never in this repo).
+         No in-memory runtime fallback ships. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.11" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.11" />
+    <!-- Ask file parsing (Dec 24, 2026; both approved by Ojas
+         for this feature and listed in DELIVERY-phase3.md):
+         ExcelDataReader (MIT) reads .xlsx; the Microsoft
+         OpenXML SDK reads .docx. -->
+    <PackageReference Include="ExcelDataReader" Version="3.7.0" />
+    <!-- 2.20.0: the long-stable SDK line whose Drawing.Charts
+         API the native Excel chart in OpenXmlExport is built
+         on (the 3.x line renamed/moved those types). -->
+    <PackageReference Include="DocumentFormat.OpenXml" Version="2.20.0" />
+    <!-- PDF report export (Dec 24, 2026; approved by Ojas for
+         this feature, listed in DELIVERY-phase3.md). -->
+    <PackageReference Include="QuestPDF" Version="2024.12.3" />
+  </ItemGroup>
+
+  <!-- ClientApp (Dec 24, 2026 restructure): the React client is
+       its own app project inside this project tree
+       (ClientApp/package.json, vite.config.ts, src/). It is NOT
+       .NET content: nothing under ClientApp is compiled, copied,
+       or published as project content — the publish target below
+       ships only its BUILT output, through wwwroot. -->
+  <PropertyGroup>
+    <ClientAppRoot>$(MSBuildProjectDirectory)\ClientApp\</ClientAppRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Remove="$(ClientAppRoot)**" />
+    <None Remove="$(ClientAppRoot)**" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="ClientApp\index.html" />
+    <Content Include="ClientApp\package-lock.json" />
+    <Content Include="ClientApp\package.json" />
+    <Content Include="ClientApp\src\schema\entity-mapping.json" />
+    <Content Include="ClientApp\src\schema\entity-schema.json" />
+    <Content Include="ClientApp\src\styles\mvc-contacts.css" />
+    <Content Include="ClientApp\src\styles\responsive.css" />
+    <Content Include="ClientApp\src\styles\shell.css" />
+    <Content Include="ClientApp\tsconfig.app.json" />
+    <Content Include="ClientApp\tsconfig.json" />
+    <Content Include="ClientApp\tsconfig.node.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="ClientApp\ADAPTATION-NOTES.md" />
+    <None Include="ClientApp\BINDING-NOTES.md" />
+    <None Include="ClientApp\bun.lock" />
+    <None Include="ClientApp\DELIVERY-agent.md" />
+    <None Include="ClientApp\DELIVERY-ask-layer.md" />
+    <None Include="ClientApp\DELIVERY-launcher.md" />
+    <None Include="ClientApp\DELIVERY-manifest.md" />
+    <None Include="ClientApp\DELIVERY-mobile.md" />
+    <None Include="ClientApp\DELIVERY-more-forms.md" />
+    <None Include="ClientApp\DELIVERY-mvc-panel-host.md" />
+    <None Include="ClientApp\DELIVERY-phase3.md" />
+    <None Include="ClientApp\DELIVERY-schema-forms.md" />
+    <None Include="ClientApp\DELIVERY-shell2.md" />
+    <None Include="ClientApp\DELIVERY-upload.md" />
+    <None Include="ClientApp\DEPLOY-VIEW-DEMO.md" />
+    <None Include="ClientApp\INTEGRATION.md" />
+    <None Include="ClientApp\LIBRARY-CHANGELOG.md" />
+    <None Include="ClientApp\LIBRARY.md" />
+    <None Include="ClientApp\PATTERNS.md" />
+    <None Include="ClientApp\README.md" />
+    <None Include="ClientApp\SPEC.md" />
+    <None Include="ClientApp\USE-CASES-ask-panels.md" />
+  </ItemGroup>
+  <ItemGroup>
+    <TypeScriptCompile Include="ClientApp\scripts\generate-entity-tests.ts" />
+    <TypeScriptCompile Include="ClientApp\src\agent\ask-client.ts" />
+    <TypeScriptCompile Include="ClientApp\src\agent\ask-core.ts" />
+    <TypeScriptCompile Include="ClientApp\src\agent\ask-panels.ts" />
+    <TypeScriptCompile Include="ClientApp\src\agent\ask-voice.ts" />
+    <TypeScriptCompile Include="ClientApp\src\agent\AskVoiceControls.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\agent\bridge.ts" />
+    <TypeScriptCompile Include="ClientApp\src\agent\contract.ts" />
+    <TypeScriptCompile Include="ClientApp\src\App.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\auth\claims.ts" />
+    <TypeScriptCompile Include="ClientApp\src\data\app-data.ts" />
+    <TypeScriptCompile Include="ClientApp\src\data\hooks.ts" />
+    <TypeScriptCompile Include="ClientApp\src\data\queryClient.ts" />
+    <TypeScriptCompile Include="ClientApp\src\data\source.ts" />
+    <TypeScriptCompile Include="ClientApp\src\data\storage.ts" />
+    <TypeScriptCompile Include="ClientApp\src\domain\types.ts" />
+    <TypeScriptCompile Include="ClientApp\src\main.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\panels\binding.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\panels\bodies.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\panels\diagnostics-core.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\diagnostics.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\panels\engine.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\export-client.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\ExportMenu.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\panels\facade.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\Launcher.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\panels\mvc-bodies.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\panels\mvc-contacts-core.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\mvc-core.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\mvc-manifest.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\openers.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\panel-events.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\refresh-queue.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\user-profile.ts" />
+    <TypeScriptCompile Include="ClientApp\src\panels\ViewPanel.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\schema\chart-view.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\schema\charts.ts" />
+    <TypeScriptCompile Include="ClientApp\src\schema\direct-entity-core.ts" />
+    <TypeScriptCompile Include="ClientApp\src\schema\direct-entity.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\schema\entity-mapping.ts" />
+    <TypeScriptCompile Include="ClientApp\src\schema\entity-schema.ts" />
+    <TypeScriptCompile Include="ClientApp\src\schema\er-diagram-core.ts" />
+    <TypeScriptCompile Include="ClientApp\src\schema\er-diagram.tsx" />
+    <TypeScriptCompile Include="ClientApp\src\schema\related-entities.ts" />
+    <TypeScriptCompile Include="ClientApp\src\schema\schema-openers.ts" />
+    <TypeScriptCompile Include="ClientApp\src\schema\schema-refresh-run.ts" />
+    <TypeScriptCompile Include="ClientApp\src\schema\schema-refresh.ts" />
+    <TypeScriptCompile Include="ClientApp\src\store\authSlice.ts" />
+    <TypeScriptCompile Include="ClientApp\src\store\layoutSlice.ts" />
+    <TypeScriptCompile Include="ClientApp\src\store\log.ts" />
+    <TypeScriptCompile Include="ClientApp\src\store\logSlice.ts" />
+    <TypeScriptCompile Include="ClientApp\src\store\panelDataSlice.ts" />
+    <TypeScriptCompile Include="ClientApp\src\store\refreshQueueSlice.ts" />
+    <TypeScriptCompile Include="ClientApp\src\store\store.ts" />
+    <TypeScriptCompile Include="ClientApp\src\store\uiSlice.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\agent-bridge.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\agent-contract.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\ask-bulk.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\ask-contract.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\ask-file-export.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\ask-gate.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\ask-image.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\ask-layout-modes.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\ask-panels.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\ask-raw-select.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\ask-validation.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\ask-voice.test.tsx" />
+    <TypeScriptCompile Include="ClientApp\tests\attachments.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\auth-gate.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\communication.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\compliance.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\directory.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\engine.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\launcher-visibility.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\layout-modes.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\library-log.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\mobile-layout.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\mvc-contacts.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\mvc-entities-generated.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\mvc-entities.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\mvc-manifest.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\mvc-tab-views.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\no-runtime-api.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\panel-data.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\panel-events.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\refresh-queue.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\schema-charts.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\schema-direct-entity.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\schema-entity-schema.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\schema-er-diagram.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\schema-mapping.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\schema-refresh.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\schema-related-entities.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\shell2.test.ts" />
+    <TypeScriptCompile Include="ClientApp\tests\user-panels.test.ts" />
+    <TypeScriptCompile Include="ClientApp\vite.config.ts" />
+  </ItemGroup>
+
+  <!-- Publish carries the client (Dec 24, 2026, Ojas's
+       requirement): the publish instructions live IN THIS
+       PROJECT FILE. `dotnet publish` — and only publish — runs
+       npm ci + npm run build in ClientApp and includes the built
+       (minified) output in the publish folder via wwwroot.
+       `dotnet build` / `dotnet run` never run npm: the dev flow
+       stays the two separate processes (this app on :5180,
+       `npm run dev` in ClientApp on :5173). No separate manual
+       client-build step exists. -->
+  <Target Name="PublishClientApp" AfterTargets="ComputeFilesToPublish">
+    <Exec Command="npm ci" WorkingDirectory="$(ClientAppRoot)" />
+    <Exec Command="npm run build" WorkingDirectory="$(ClientAppRoot)" />
+    <ItemGroup>
+      <ClientDistFiles Include="$(ClientAppRoot)dist\**" />
+      <ResolvedFileToPublish Include="@(ClientDistFiles-&gt;'%(FullPath)')" Exclude="@(ResolvedFileToPublish)">
+        <RelativePath>wwwroot\%(RecursiveDir)%(FileName)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+</Project>

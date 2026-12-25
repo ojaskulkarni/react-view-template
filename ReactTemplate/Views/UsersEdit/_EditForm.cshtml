@@ -1,0 +1,91 @@
+@model ReactTemplate.ViewModels.UserFormViewModel
+@*
+    The edit fragment: exactly ONE save form (fragments never nest
+    forms), Tag Helpers throughout, the antiforgery token riding
+    in the form, server validation authoritative. Save adds a new
+    user (Id 0, from New) or modifies the opened one; Delete
+    (existing records only) is its own small form beside it.
+    Mirrors Views/ContactsEdit/_EditForm.cshtml. No scripts.
+
+    Below the forms, the RELATED-ENTITIES structure: every
+    relation the manifest declares for this entity (here the one
+    contactId relation), each with navigation — Open the linked
+    record, or the create link when the relation is empty. The
+    structure is a lean per-relation summary (relation, linked
+    record's name, links) — never a field dump — so it stays
+    readable at 100+ entities / ~100-field tables, and its shape
+    is source-agnostic: a schema-generated manifest would produce
+    the same structure. Panel mode: Open carries
+    data-open-related so the shell opens the related record's
+    edit panel; the create link carries data-open-create.
+    Standalone, both are plain links.
+*@
+@{
+    var inPanel = Context.Request.Query["panel"] == "1";
+    var createHref = Model.RelatedCreateUrl is null
+        ? null
+        : inPanel ? Model.RelatedCreateUrl : ReactTemplate.Support.PanelManifest.PlainUrl(Model.RelatedCreateUrl);
+    var openHref = Model.RelatedOpenUrl is null
+        ? null
+        : inPanel ? Model.RelatedOpenUrl : ReactTemplate.Support.PanelManifest.PlainUrl(Model.RelatedOpenUrl);
+}
+<section class="mvc-edit">
+    <h2>@(Model.Id == 0 ? "New user" : "Edit user")</h2>
+    <form method="post" asp-controller="UsersEdit" asp-action="Save" data-mvc-form>
+        <input type="hidden" asp-for="Id" />
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+        <div class="field">
+            <label asp-for="Name"></label>
+            <input asp-for="Name" />
+            <span asp-validation-for="Name" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Role"></label>
+            <select asp-for="Role">
+                <option value="admin">admin</option>
+                <option value="regular">regular</option>
+                <option value="contact">contact</option>
+            </select>
+            <span asp-validation-for="Role" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="ContactId"></label>
+            <select asp-for="ContactId">
+                <option value="">— none —</option>
+                @foreach (var contact in Model.ContactOptions)
+                {
+                    <option value="@contact.Id">@contact.Name</option>
+                }
+            </select>
+            <span asp-validation-for="ContactId" class="field-error"></span>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn">Save</button>
+        </div>
+    </form>
+    @if (Model.RelatedCreateUrl is not null)
+    {
+        <section class="mvc-related">
+            <h3>Related</h3>
+            <p class="mvc-related-row">
+                <span class="mvc-related-label">Represents contact:</span>
+                @if (Model.RelatedContactName is not null && openHref is not null)
+                {
+                    <span>@Model.RelatedContactName</span>
+                    <a href="@openHref" data-open-related="@Model.RelatedEntityKey" data-open-related-id="@Model.ContactId">Open</a>
+                }
+                else if (createHref is not null)
+                {
+                    <a class="mvc-create-link" href="@createHref" data-open-create="@Model.RelatedEntityKey">@Model.RelatedCreateLabel</a>
+                }
+            </p>
+        </section>
+    }
+    @if (Model.Id != 0)
+    {
+        <form method="post" asp-controller="UsersEdit" asp-action="Delete" class="mvc-delete" data-mvc-form>
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-danger">Delete</button>
+        </form>
+    }
+</section>

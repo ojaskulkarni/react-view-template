@@ -1,0 +1,31 @@
+@model ReactTemplate.ViewModels.BusinessFormViewModel
+@*
+    The edit fragment: exactly ONE save form (fragments never nest
+    forms), Tag Helpers throughout, the antiforgery token riding
+    in the form, server validation authoritative. Save adds a new
+    business (Id 0, from New) or modifies the opened one; Delete
+    (existing records only) is its own small form beside it.
+    Mirrors Views/ContactsEdit/_EditForm.cshtml. No scripts.
+*@
+<section class="mvc-edit">
+    <h2>@(Model.Id == 0 ? "New business" : "Edit business")</h2>
+    <form method="post" asp-controller="BusinessesEdit" asp-action="Save" data-mvc-form>
+        <input type="hidden" asp-for="Id" />
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+        <div class="field">
+            <label asp-for="Name"></label>
+            <input asp-for="Name" />
+            <span asp-validation-for="Name" class="field-error"></span>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn">Save</button>
+        </div>
+    </form>
+    @if (Model.Id != 0)
+    {
+        <form method="post" asp-controller="BusinessesEdit" asp-action="Delete" class="mvc-delete" data-mvc-form>
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-danger">Delete</button>
+        </form>
+    }
+</section>

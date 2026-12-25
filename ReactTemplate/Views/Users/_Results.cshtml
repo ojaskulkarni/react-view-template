@@ -1,0 +1,57 @@
+@model ReactTemplate.ViewModels.UsersIndexViewModel
+@*
+    The results list alone — also the body a panel-mode Save or
+    Delete returns. Each row's Open button loads that record into
+    the edit form.
+
+    The Represents-contact column is the related-entity column
+    (manifest relation: users.contactId -> contacts). A row whose
+    contact is set renders the contact's name; a row whose contact
+    is EMPTY renders the manifest's create link instead — in panel
+    mode the anchor carries data-open-create="<entity key>" so the
+    shell opens the related entity's create panel (focus-or-create);
+    standalone it is a plain href to the create page. The URL comes
+    from the manifest declaration (via the view model), never a
+    hardcoded route.
+*@
+@{
+    var inPanel = Context.Request.Query["panel"] == "1";
+    var panelSuffix = inPanel ? "?panel=1" : "";
+    var createHref = Model.RelatedCreateUrl is null
+        ? null
+        : inPanel ? Model.RelatedCreateUrl : ReactTemplate.Support.PanelManifest.PlainUrl(Model.RelatedCreateUrl);
+}
+@if (Model.Users.Count == 0)
+{
+    <p class="mvc-empty">No users match.</p>
+}
+else
+{
+    <table class="mvc-list">
+        <thead>
+            <tr><th>Name</th><th>Role</th><th>Represents contact</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var user in Model.Users)
+        {
+            <tr>
+                <td>@user.Name</td>
+                <td>@user.Role</td>
+                <td>
+                @if (user.ContactId is int contactId && Model.ContactNames.TryGetValue(contactId, out var contactName))
+                {
+                    @contactName
+                }
+                else if (createHref is not null)
+                {
+                    <a class="mvc-create-link" href="@createHref" data-open-create="@Model.RelatedEntityKey">@Model.RelatedCreateLabel</a>
+                }
+                </td>
+                <td>
+                    <a class="btn btn-small" href="/UsersEdit/Open/@user.Id@(panelSuffix)" data-open-edit="@user.Id">Open</a>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

@@ -1,0 +1,76 @@
+@model ReactTemplate.ViewModels.EntryFormViewModel
+@*
+    The entry edit fragment (Dec 24, 2026) — NEW, Phase 3:
+    exactly ONE form (fragments never nest forms), Tag Helpers
+    throughout, the antiforgery token riding in the form,
+    server validation authoritative. Save adds a new entry
+    (Id 0, from New) or modifies the opened one; Delete
+    (existing records only) is its own small form beside it.
+    No scripts — the shell owns scripting for injected
+    fragments, and standalone the form is a plain full-page
+    post. Mirrors Views/ContactsEdit/_EditForm.cshtml. The form
+    is slim by design: locked / added-to-credit / sort order
+    are record columns, not form fields.
+*@
+<section class="entry-edit">
+    <h2>@(Model.Id == 0 ? "New entry" : "Edit entry")</h2>
+    <form method="post" asp-controller="EntriesEdit" asp-action="Save" data-mvc-form>
+        <input type="hidden" asp-for="Id" />
+        <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+        <div class="field">
+            <label asp-for="PeriodId"></label>
+            <input asp-for="PeriodId" />
+            <span asp-validation-for="PeriodId" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="AccountId"></label>
+            <input asp-for="AccountId" />
+            <span asp-validation-for="AccountId" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="EntryDate"></label>
+            <input asp-for="EntryDate" />
+            <span asp-validation-for="EntryDate" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Item"></label>
+            <input asp-for="Item" />
+            <span asp-validation-for="Item" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Forecast"></label>
+            <input asp-for="Forecast" />
+            <span asp-validation-for="Forecast" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Adjustment"></label>
+            <input asp-for="Adjustment" />
+            <span asp-validation-for="Adjustment" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Status"></label>
+            <input asp-for="Status" />
+            <span asp-validation-for="Status" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="PaidDate"></label>
+            <input asp-for="PaidDate" />
+            <span asp-validation-for="PaidDate" class="field-error"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Note"></label>
+            <input asp-for="Note" />
+            <span asp-validation-for="Note" class="field-error"></span>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn">Save</button>
+        </div>
+    </form>
+    @if (Model.Id != 0)
+    {
+        <form method="post" asp-controller="EntriesEdit" asp-action="Delete" class="entry-delete" data-mvc-form>
+            <input type="hidden" name="id" value="@Model.Id" />
+            <button type="submit" class="btn btn-danger">Delete</button>
+        </form>
+    }
+</section>

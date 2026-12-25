@@ -1,0 +1,6 @@
+@model ReactTemplate.ViewModels.UserFormViewModel
+@{
+    ViewData["Title"] = Model.Id == 0 ? "New user" : "Edit user";
+}
+<partial name="_EditForm" model="Model" />
+<p><a asp-controller="Users" asp-action="Index">Back to users</a></p>

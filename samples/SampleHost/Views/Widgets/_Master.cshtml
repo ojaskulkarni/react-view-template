@@ -1,0 +1,33 @@
+@model SampleHost.ViewModels.WidgetsIndexViewModel
+@*
+    The master fragment: search/lookup, New (ABOVE the list), and
+    the results list. The standalone Index page renders it inside
+    the layout; panel mode returns it alone for the shell to
+    inject into a Dockview panel. Open/New links carry
+    data-open-edit / data-open-new so the shell can route them to
+    a NEW panel; standalone they are ordinary links. No scripts.
+*@
+@{
+    var inPanel = Context.Request.Query["panel"] == "1";
+    var panelSuffix = inPanel ? "?panel=1" : "";
+}
+<section class="mvc-master">
+    <h2>Widgets</h2>
+    <form method="get" action="/Widgets/Index" class="mvc-search" data-mvc-search>
+        @if (inPanel)
+        {
+            <input type="hidden" name="panel" value="1" />
+        }
+        <label>
+            <span class="visually-hidden">Search widgets</span>
+            <input type="search" name="q" value="@Model.Query" placeholder="Search name or category…" />
+        </label>
+        <button type="submit">Search</button>
+    </form>
+    <p class="mvc-new">
+        <a class="btn" href="/WidgetsEdit/Create@(panelSuffix)" data-open-new="1">New widget</a>
+    </p>
+    <div data-mvc-results>
+        <partial name="_Results" model="Model" />
+    </div>
+</section>

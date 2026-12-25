@@ -1,0 +1,60 @@
+@model ReactTemplate.ViewModels.PeriodsIndexViewModel
+@*
+    The results list alone — also the body a panel-mode Save or
+    Delete returns. Each row's Open button loads that record into
+    the edit form.
+
+    The Business column is the related-entity column (manifest
+    relation: periods.businessId -> businesses). A row whose
+    business exists renders its name; a row whose business is
+    EMPTY (deleted after the period was created) renders the
+    manifest's create link instead — in panel mode the anchor
+    carries data-open-create="<entity key>" so the shell opens the
+    related entity's create panel (focus-or-create); standalone it
+    is a plain href to the create page. The URL comes from the
+    manifest declaration (via the view model), never a hardcoded
+    route.
+*@
+@{
+    var inPanel = Context.Request.Query["panel"] == "1";
+    var panelSuffix = inPanel ? "?panel=1" : "";
+    var createHref = Model.RelatedCreateUrl is null
+        ? null
+        : inPanel ? Model.RelatedCreateUrl : ReactTemplate.Support.PanelManifest.PlainUrl(Model.RelatedCreateUrl);
+}
+@if (Model.Periods.Count == 0)
+{
+    <p class="mvc-empty">No periods match.</p>
+}
+else
+{
+    <table class="mvc-list">
+        <thead>
+            <tr><th>Label</th><th>Business</th><th>Status</th><th>Starts</th><th>Ends</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var period in Model.Periods)
+        {
+            <tr>
+                <td>@period.Label</td>
+                <td>
+                @if (Model.BusinessNames.TryGetValue(period.BusinessId, out var businessName))
+                {
+                    @businessName
+                }
+                else if (createHref is not null)
+                {
+                    <a class="mvc-create-link" href="@createHref" data-open-create="@Model.RelatedEntityKey">@Model.RelatedCreateLabel</a>
+                }
+                </td>
+                <td>@period.Status</td>
+                <td>@period.StartsOn?.ToString("yyyy-MM-dd")</td>
+                <td>@period.EndsOn?.ToString("yyyy-MM-dd")</td>
+                <td>
+                    <a class="btn btn-small" href="/PeriodsEdit/Open/@period.Id@(panelSuffix)" data-open-edit="@period.Id">Open</a>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

@@ -1,0 +1,6 @@
+@model SampleHost.ViewModels.WidgetFormViewModel
+@{
+    ViewData["Title"] = Model.Id == 0 ? "New widget" : "Edit widget";
+}
+<partial name="_EditForm" model="Model" />
+<p><a asp-controller="Widgets" asp-action="Index">Back to widgets</a></p>

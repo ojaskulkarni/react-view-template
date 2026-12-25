@@ -1,0 +1,39 @@
+@model ReactTemplate.ViewModels.EntriesIndexViewModel
+@*
+    The entries results list alone (Dec 24, 2026) — NEW, Phase
+    3: also the body a panel-mode Save or Delete returns, so a
+    saved record appears in the list and a deleted one leaves
+    it. Each row's Open button loads that record into the edit
+    form. Mirrors Views/Contacts/_Results.cshtml; columns are
+    Period, Date, Item, Forecast, Status + Open.
+*@
+@{
+    var panelSuffix = Context.Request.Query["panel"] == "1" ? "?panel=1" : "";
+}
+@if (Model.Entries.Count == 0)
+{
+    <p class="entries-empty">No entries match.</p>
+}
+else
+{
+    <table class="entries-list">
+        <thead>
+            <tr><th>Period</th><th>Date</th><th>Item</th><th>Forecast</th><th>Status</th><th></th></tr>
+        </thead>
+        <tbody>
+        @foreach (var entry in Model.Entries)
+        {
+            <tr>
+                <td>@entry.PeriodId</td>
+                <td>@entry.EntryDate</td>
+                <td>@entry.Item</td>
+                <td>@entry.Forecast.ToString("0.00")</td>
+                <td>@entry.Status</td>
+                <td>
+                    <a class="btn btn-small" href="/EntriesEdit/Open/@entry.Id@(panelSuffix)" data-open-edit="@entry.Id">Open</a>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

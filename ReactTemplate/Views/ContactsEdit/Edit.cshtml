@@ -1,0 +1,6 @@
+@model ReactTemplate.ViewModels.ContactFormViewModel
+@{
+    ViewData["Title"] = Model.Id == 0 ? "New contact" : "Edit contact";
+}
+<partial name="_EditForm" model="Model" />
+<p><a asp-controller="Contacts" asp-action="Index">Back to contacts</a></p>

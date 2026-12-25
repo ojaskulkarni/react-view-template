@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+/ReactTemplate/bin/Debug/net10.0
+/ReactTemplate/.vs
+/ReactTemplate/obj
+/samples/SampleHost/obj
+/tests-ef/EfCheck

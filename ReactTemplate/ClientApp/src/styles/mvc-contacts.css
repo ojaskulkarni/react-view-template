@@ -1,0 +1,49 @@
+/* The ReactTemplate MVC fragments' styles inside the shell: a
+   scoped copy of the fragment rules from the MVC app's site.css
+   (ReactTemplate/wwwroot/css/site.css), prefixed with
+   .mvc-fragment so they style only injected panel content and
+   never the shell itself. Keep the two in step when the fragment
+   markup changes. */
+
+.mvc-fragment .contacts-search { display: flex; gap: 8px; margin-bottom: 10px; }
+.mvc-fragment .contacts-search input[type="search"] { min-width: 260px; padding: 6px 8px; }
+.mvc-fragment .contacts-new { margin: 6px 0 12px; }
+.mvc-fragment .contacts-list { border-collapse: collapse; width: 100%; }
+.mvc-fragment .contacts-list th, .mvc-fragment .contacts-list td { border: 1px solid #ccd4dd; padding: 6px 8px; text-align: left; }
+.mvc-fragment .contacts-list thead { background: #eef2f7; }
+.mvc-fragment .contacts-empty { color: #5a6a7a; }
+
+.mvc-fragment .contact-edit .field { margin-bottom: 10px; display: flex; flex-direction: column; max-width: 420px; }
+.mvc-fragment .contact-edit .field input { padding: 6px 8px; }
+.mvc-fragment .contact-edit label { font-weight: 600; margin-bottom: 2px; }
+.mvc-fragment .form-actions { margin-top: 12px; }
+.mvc-fragment .contact-delete { margin-top: 16px; }
+
+/* The generic entity forms (businesses / users / periods) share
+   one set of mvc-* classes; the contacts POC keeps its own. */
+.mvc-fragment .mvc-search { display: flex; gap: 8px; margin-bottom: 10px; }
+.mvc-fragment .mvc-search input[type="search"] { min-width: 260px; padding: 6px 8px; }
+.mvc-fragment .mvc-new { margin: 6px 0 12px; }
+.mvc-fragment .mvc-list { border-collapse: collapse; width: 100%; }
+.mvc-fragment .mvc-list th, .mvc-fragment .mvc-list td { border: 1px solid #ccd4dd; padding: 6px 8px; text-align: left; }
+.mvc-fragment .mvc-list thead { background: #eef2f7; }
+.mvc-fragment .mvc-empty { color: #5a6a7a; }
+.mvc-fragment .mvc-create-link { white-space: nowrap; }
+
+.mvc-fragment .mvc-edit .field { margin-bottom: 10px; display: flex; flex-direction: column; max-width: 420px; }
+.mvc-fragment .mvc-edit .field input, .mvc-fragment .mvc-edit .field select { padding: 6px 8px; }
+.mvc-fragment .mvc-edit label { font-weight: 600; margin-bottom: 2px; }
+.mvc-fragment .mvc-delete { margin-top: 16px; }
+
+.mvc-fragment .mvc-related { margin-top: 16px; border-top: 1px solid #ccd4dd; padding-top: 10px; }
+.mvc-fragment .mvc-related h3 { margin: 0 0 6px; font-size: 1em; }
+.mvc-fragment .mvc-related-row { display: flex; gap: 8px; align-items: baseline; margin: 0; }
+.mvc-fragment .mvc-related-label { font-weight: 600; }
+
+.mvc-fragment .btn { display: inline-block; padding: 6px 14px; background: #17365d; color: #fff; border: 0; border-radius: 3px; text-decoration: none; cursor: pointer; font-size: 0.95em; }
+.mvc-fragment .btn-small { padding: 3px 10px; }
+.mvc-fragment .btn-danger { background: #a4262c; }
+
+.mvc-fragment .validation-summary, .mvc-fragment .field-error { color: #a4262c; }
+.mvc-fragment .field-error { font-size: 0.9em; }
+.mvc-fragment .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

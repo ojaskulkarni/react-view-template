@@ -1,0 +1,6 @@
+@model ReactTemplate.ViewModels.BusinessFormViewModel
+@{
+    ViewData["Title"] = Model.Id == 0 ? "New business" : "Edit business";
+}
+<partial name="_EditForm" model="Model" />
+<p><a asp-controller="Businesses" asp-action="Index">Back to businesses</a></p>

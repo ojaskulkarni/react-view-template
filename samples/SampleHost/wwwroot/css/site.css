@@ -1,0 +1,27 @@
+/* SampleHost styles: the generic mvc-* fragment styles, copied from
+   the reference host (ReactTemplate/wwwroot/css/site.css). */
+body { font-family: system-ui, sans-serif; margin: 0; }
+.rt-header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; border-bottom: 1px solid #ccc; }
+.rt-brand { font-weight: 700; }
+.rt-main { padding: 16px; }
+.visually-hidden { position: absolute; left: -9999px; }
+.mvc-search { display: flex; gap: 8px; margin-bottom: 10px; }
+.mvc-search input[type="search"] { min-width: 320px; padding: 6px 8px; }
+.mvc-new { margin: 6px 0 12px; }
+.mvc-list { border-collapse: collapse; width: 100%; }
+.mvc-list th, .mvc-list td { border: 1px solid #ccd4dd; padding: 6px 8px; text-align: left; }
+.mvc-list thead { background: #eef2f7; }
+.mvc-empty { color: #5a6a7a; }
+.mvc-create-link { white-space: nowrap; }
+
+.mvc-edit .field { margin-bottom: 10px; display: flex; flex-direction: column; max-width: 420px; }
+.mvc-edit .field input, .mvc-edit .field select { padding: 6px 8px; }
+.mvc-edit label { font-weight: 600; margin-bottom: 2px; }
+.mvc-delete { margin-top: 16px; }
+
+.mvc-related { margin-top: 16px; border-top: 1px solid #ccd4dd; padding-top: 10px; }
+.mvc-related h3 { margin: 0 0 6px; font-size: 1em; }
+.mvc-related-row { display: flex; gap: 8px; align-items: baseline; margin: 0; }
+.mvc-related-label { font-weight: 600; }
+
+.btn { display: inline-block; padding: 6px 14px; background: #17365d; color: #fff; border: 0; border-radius: 3px; text-decoration: none; cursor: pointer; font-size: 0.95em; }
