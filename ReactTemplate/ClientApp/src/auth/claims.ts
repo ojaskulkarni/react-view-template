@@ -33,6 +33,18 @@ export interface Claims {
   contactId?: number;
   /** Issued-at, epoch milliseconds (demo bookkeeping only). */
   iat: number;
+  /** Where this identity came from (Dec 24, 2026): "demo" — a
+   * locally minted demo token (issueDemoToken); "server" — the
+   * MVC host's authenticated session, read from /Account/Me
+   * (issueServerToken). The shell renders the two differently:
+   * a server identity replaces the demo sign-in entirely.
+   * Absent on tokens minted before this field existed = demo. */
+  source?: "demo" | "server";
+  /** For a server identity: the host's own role string
+   * ("supervisor" / "regular"), kept for display and for the
+   * Ask gate, whose roles are the server's. `role` above is
+   * its translation into the template's role vocabulary. */
+  serverRole?: string;
 }
 
 const ROLES: readonly string[] = ["admin", "regular", "contact"];
@@ -62,8 +74,41 @@ export function issueDemoToken(user: User): string {
     role: user.role,
     ...(user.contactId != null ? { contactId: user.contactId } : {}),
     iat: Date.now(),
+    source: "demo",
   };
   return "demo." + base64UrlEncode(JSON.stringify(claims));
+}
+
+/** Translate the MVC host's role into the template's role
+ * vocabulary (Dec 24, 2026): the host's SUPERVISOR is the
+ * template's admin (the only role that can edit, and the Ask
+ * gate's confirmer); the host's regular user is the template's
+ * regular (read-only). Anything unrecognized maps to regular —
+ * least privilege, never an invented edit right. */
+export function roleForServerRole(serverRole: string): UserRole {
+  return serverRole.trim().toLowerCase() === "supervisor" ? "admin" : "regular";
+}
+
+/** Build the claims token for the MVC host's authenticated
+ * user (Dec 24, 2026): the shell reads the identity from
+ * GET /Account/Me (panels/user-profile.ts) after the host's
+ * cookie sign-in and hands it to the auth slice through this
+ * token, in the same wire shape as a demo token but with the
+ * "server." prefix — parseClaims is the only reader either
+ * way (the header's prescribed swap). The token carries no
+ * proof of its own: the host session (the cookie) is the
+ * credential; this only mirrors its identity into the shell so
+ * the header, the launcher, and every role gate can see it. */
+export function issueServerToken(profile: { id: string; name: string; role: string }): string {
+  const claims: Claims = {
+    sub: profile.id,
+    name: profile.name,
+    role: roleForServerRole(profile.role),
+    iat: Date.now(),
+    source: "server",
+    serverRole: profile.role,
+  };
+  return "server." + base64UrlEncode(JSON.stringify(claims));
 }
 
 /** Read the claims out of a token. Returns null for anything that
@@ -85,10 +130,46 @@ export function parseClaims(token: string | null | undefined): Claims | null {
       role: c.role as UserRole,
       ...(typeof c.contactId === "number" ? { contactId: c.contactId } : {}),
       iat: typeof c.iat === "number" ? c.iat : 0,
+      source: token.slice(0, dot) === "server" ? "server" : "demo",
+      ...(typeof c.serverRole === "string" ? { serverRole: c.serverRole } : {}),
     };
   } catch {
     return null;
   }
+}
+
+// -------------------------------------------------- identity display
+// What the shell shows for the current identity (Dec 24, 2026):
+// the launcher's sign-in block and the header band both derive
+// from these, so the two can never disagree.
+
+/** The launcher sign-in block's three states: a SERVER identity
+ * (the MVC host authenticated the user — the demo sign-in is
+ * hidden, the identity + server sign-out show instead); a DEMO
+ * identity (a demo user picked in the standalone shell); or the
+ * PICKER (nobody signed in — the demo sign-in is available).
+ * The picker is therefore available exactly when no MVC user
+ * is authenticated: a loaded server profile installs server
+ * claims at startup (App.tsx), leaving the picker unreachable
+ * in a hosted session. */
+export type AuthView = "server" | "demo" | "picker";
+
+export function authView(claims: Claims | null): AuthView {
+  if (!claims) return "picker";
+  return claims.source === "server" ? "server" : "demo";
+}
+
+/** The one-line identity for the header band: "Name · Role".
+ * A server identity shows the host's role (Supervisor /
+ * Regular); a demo identity shows the template role. Null when
+ * signed out (the header shows nothing). */
+export function identityLabel(claims: Claims | null): string | null {
+  if (!claims) return null;
+  if (claims.source === "server") {
+    const role = (claims.serverRole ?? claims.role).trim();
+    return `${claims.name} · ${role.charAt(0).toUpperCase()}${role.slice(1)}`;
+  }
+  return `${claims.name} · ${claims.role}`;
 }
 
 // ------------------------------------------------------- role gates

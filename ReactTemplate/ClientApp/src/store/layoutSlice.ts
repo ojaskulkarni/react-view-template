@@ -43,6 +43,15 @@ export const PANEL_REGISTRY: ViewPanelDescriptor[] = [
   { id: "view-search", kind: "panel", title: "Search", panelId: "search" },
   { id: "view-diagnostics", kind: "panel", title: "Library Diagnostics", panelId: "diagnostics" },
   { id: "view-er-diagram", kind: "panel", title: "Entity Diagram", panelId: "er-diagram" },
+  // The schema CHART panels (Dec 24, 2026): predefined panels
+  // over the schema entities' data (schema/chart-panels.tsx) —
+  // the Ledger chart (entry amounts by month) and the Monthly
+  // Expenses chart (paymentRecord amounts by month). They are
+  // part of the DEFAULT LAYOUT (STARTUP_CONFIG below), and
+  // registered here so the launcher can reopen them after a
+  // close, exactly like every other certified panel.
+  { id: "view-ledger-chart", kind: "panel", title: "Ledger Chart", panelId: "ledger-chart" },
+  { id: "view-expense-chart", kind: "panel", title: "Monthly Expenses", panelId: "expense-chart" },
 ];
 
 export function registryPanel(panelId: string): ViewPanelDescriptor | undefined {
@@ -119,20 +128,41 @@ export function launcherPlacement(openPanelCount: number): LauncherPlacement {
   return openPanelCount > 0 ? "toggle" : "column";
 }
 
-/** Which panels open at first launch, and which is active. The
- * Search panel is registered but not opened — it opens on demand
- * from the launcher. */
+/** The Entries list descriptor for the startup config: the
+ * schema-forms MVC master for the `entry` entity — the Ledger
+ * list. It is a LITERAL here (not mvc-core's
+ * mvcEntityMasterDescriptor) because mvc-core imports
+ * PANEL_REGISTRY from this module; the literal is exactly the
+ * descriptor that builder produces for the built-in entries
+ * entity (BUILTIN_ENTRIES_ENTITY: key "entries", title
+ * "Entries"), and a test pins the two together. */
+export const STARTUP_ENTRIES_PANEL: ViewPanelDescriptor = {
+  id: "view-mvc-entries",
+  kind: "panel",
+  title: "Entries",
+  panelId: "mvc-master",
+  recordKind: "entries",
+};
+
+/** Which panels open at first launch, and which is active
+ * (Dec 24, 2026, Ojas's default-layout spec): the LIST panel
+ * (the Entries / Ledger list) plus the CHART panels — the
+ * Ledger Chart and the Monthly Expenses chart — each with its
+ * full toolbar, Dashboard-Template style. A saved layout still
+ * wins over this config on every later launch; Reset layout
+ * restores it. The Search panel is registered but not opened —
+ * it opens on demand from the launcher. */
 export const STARTUP_CONFIG: {
   panels: ViewPanelDescriptor[];
   activePanelId: string;
   layoutMode: LayoutMode;
 } = {
   panels: [
-    registryPanel("periods")!,
-    registryPanel("workflow")!,
-    registryPanel("contacts")!,
+    STARTUP_ENTRIES_PANEL,
+    registryPanel("ledger-chart")!,
+    registryPanel("expense-chart")!,
   ],
-  activePanelId: "view-periods",
+  activePanelId: "view-mvc-entries",
   layoutMode: "docked",
 };
 

@@ -85,6 +85,12 @@ public static class PanelHostAuth
         // and the Entity Diagram (the business-user relationship
         // view) is a standard panel too.
         "view-mvc-entries", "view-mvc-paymentRecords", "view-er-diagram",
+        // Ask-layout round follow-up (Dec 25, 2026, Ojas's
+        // decision): the two chart panels from the default
+        // layout join the standard set, so a hosted sign-in can
+        // reopen them from the launcher after a close. Counts:
+        // standard 14 → 16, supervisor 18 → 20.
+        "view-ledger-chart", "view-expense-chart",
     };
 
     /// <summary>The MANAGEMENT panels — supervisors only, on top

@@ -124,3 +124,35 @@ export function resetCurrentUserProfile(): void {
   currentProfile = null;
   profileRequest = null;
 }
+
+/** Sign out of the MVC host (Dec 24, 2026): the host's sign-out
+ * is POST /Account/Logout behind its antiforgery token, and
+ * the token lives on the sign-in page's form — so the flow is:
+ * fetch the sign-in page, read the token, post the logout with
+ * the session cookie. Best-effort by design: whatever happens,
+ * the caller clears the local identity and navigates to the
+ * sign-in page (the access gate re-challenges anything the
+ * logout missed). Resolves true when the host accepted the
+ * logout post. */
+export async function signOutOfServer(
+  base: string = mvcBaseUrl(),
+  fetcher: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    const page = await fetcher(`${base}/Account/Login`, { credentials: "include" });
+    if (!page.ok) return false;
+    const html = await page.text();
+    const match = /name="__RequestVerificationToken"[^>]*value="([^"]+)"/.exec(html);
+    if (!match) return false;
+    const body = new URLSearchParams({ __RequestVerificationToken: match[1]! });
+    const res = await fetcher(`${base}/Account/Logout`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    return res.ok || res.status === 302;
+  } catch {
+    return false;
+  }
+}

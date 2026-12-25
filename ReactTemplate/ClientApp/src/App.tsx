@@ -59,6 +59,14 @@
 // width one, landing in the ui slice's viewportPortrait
 // (session-only, like its sibling).
 //
+// Floating Ask (Dec 24, 2026, later): Ask is a floating
+// Dockview panel (agent/AskPanel.tsx), not a launcher block.
+// This component renders its entry point — the floating "Ask"
+// button at the surface's lower right, shown while the panel
+// is closed (and never for a contact sign-in or a hidden Ask
+// surface). Clicking opens/focuses the panel through the
+// openers, the Dashboard Template's button/panel pairing.
+//
 // Movable drawer (Dec 23, 2026, later): the launcher drawer
 // can be dragged by the handle strip at its top and parked
 // anywhere on screen. The dragged offset lives in the ui
@@ -77,9 +85,13 @@ import {
 import type { PanelEngineFacade } from "./panels/engine";
 import { Launcher } from "./panels/Launcher";
 import { PanelSurface } from "./panels/binding";
-import { isContact } from "./auth/claims";
-import { selectClaims } from "./store/authSlice";
-import { MOBILE_BREAKPOINT_PX, selectLauncherPlacement } from "./store/layoutSlice";
+import { ASK_PANEL_DESCRIPTOR, openAskPanel } from "./panels/openers";
+import { askSettings, loadAskDiscovery } from "./agent/ask-client";
+import { askSurfaceMode, type AskSurfaceMode } from "./agent/ask-core";
+import { identityLabel, isContact, issueServerToken } from "./auth/claims";
+import { loadCurrentUserProfile } from "./panels/user-profile";
+import { selectClaims, signedIn } from "./store/authSlice";
+import { MOBILE_BREAKPOINT_PX, selectLauncherPlacement, selectPanels } from "./store/layoutSlice";
 import {
   launcherDrawerChanged,
   launcherDrawerMoved,
@@ -99,6 +111,45 @@ export default function App(): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const claims = useAppSelector(selectClaims);
   const placement = useAppSelector(selectLauncherPlacement);
+  // The floating Ask button (Dec 24, 2026): shown while the Ask
+  // panel is closed (the Dashboard Template's pairing — the
+  // button and the panel take turns), and never when the host's
+  // Ask settings hide the surface. The settings arrive with the
+  // Ask discovery fetch; until it lands the button shows (the
+  // default surface is "shown").
+  const askPanelOpen = useAppSelector((s) => selectPanels(s).some((p) => p.id === ASK_PANEL_DESCRIPTOR.id));
+  const [askSurface, setAskSurface] = useState<AskSurfaceMode>("shown");
+  useEffect(() => {
+    let live = true;
+    void loadAskDiscovery().then(() => {
+      if (live) setAskSurface(askSurfaceMode(askSettings()));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // The SERVER identity (Dec 24, 2026): when the MVC host has
+  // authenticated the user (its cookie session), /Account/Me
+  // returns that user — install it as the shell's claims, so
+  // the header and the launcher show the real signed-in user
+  // and every role gate follows the MVC role (supervisor →
+  // admin/edit, regular → read-only). The demo sign-in then
+  // never renders (authView in claims.ts): it remains only
+  // where no MVC user is authenticated — the standalone shell
+  // and local/dev — where the profile fetch finds nobody and
+  // claims stay null. The profile load is the cached module
+  // call the launcher also makes; this effect adds only the
+  // claims hand-off.
+  useEffect(() => {
+    let live = true;
+    void loadCurrentUserProfile().then((profile) => {
+      if (live && profile) dispatch(signedIn(issueServerToken(profile)));
+    });
+    return () => {
+      live = false;
+    };
+  }, [dispatch]);
   const drawerOpen = useAppSelector(selectLauncherDrawerOpen);
   const drawerPos = useAppSelector(selectLauncherDrawerPos);
   const viewportPortrait = useAppSelector(selectViewportPortrait);
@@ -210,8 +261,15 @@ export default function App(): ReactElement {
     <div className="app-shell">
       {!viewportPortrait && (
         <header className="app-header">
-          <h1>React View Template</h1>
-          <p className="sub">List panels over a .NET MVC portal — Dockview surface, Redux-persisted layout, TanStack Query data.</p>
+          <div>
+            <h1>React View Template</h1>
+            <p className="sub">List panels over a .NET MVC portal — Dockview surface, Redux-persisted layout, TanStack Query data.</p>
+          </div>
+          {identityLabel(claims) && (
+            <p className="app-identity sub">
+              Signed in as <strong>{identityLabel(claims)}</strong>
+            </p>
+          )}
         </header>
       )}
       <div className="app-body">
@@ -258,6 +316,25 @@ export default function App(): ReactElement {
               </>
             )}
           </>
+        )}
+        {!contactBlocked && !askPanelOpen && askSurface !== "hidden" && (
+          <button
+            type="button"
+            className="ask-fab"
+            aria-label="Open Ask panel"
+            onClick={() => openAskPanel()}
+          >
+            <svg width="17" height="17" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path
+                d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3.6 2.7c-.3.2-.8 0-.8-.4V3.5Z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>Ask</span>
+          </button>
         )}
         {contactBlocked ? (
           <section className="panel-section no-access">

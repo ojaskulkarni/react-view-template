@@ -35,6 +35,29 @@ export function openRegisteredPanel(panelId: string): void {
   if (descriptor) open(descriptor);
 }
 
+/** The Ask panel's descriptor (Dec 24, 2026): a FLOATING panel
+ * — it opens over the surface as a movable, resizable Dockview
+ * floating group (the binding floats `floating` descriptors in
+ * every layout mode) and stays open while the user works. The
+ * Ask panel is deliberately NOT in PANEL_REGISTRY: it has no
+ * launcher entry — the shell's floating Ask button (App.tsx)
+ * is its one entry point, the Dashboard Template's
+ * button/panel pairing. */
+export const ASK_PANEL_DESCRIPTOR: ViewPanelDescriptor = {
+  id: "view-ask",
+  kind: "panel",
+  title: "Ask",
+  panelId: "ask",
+  floating: true,
+};
+
+/** Open (or focus) the floating Ask panel — the floating Ask
+ * button's action. Focus-or-create by the deterministic id:
+ * clicking the button with Ask already open focuses it. */
+export function openAskPanel(): void {
+  open(ASK_PANEL_DESCRIPTOR);
+}
+
 /** A business name is a link to the business's record: name,
  * workflow progress, contacts, periods, history — editable in
  * place for an admin. */

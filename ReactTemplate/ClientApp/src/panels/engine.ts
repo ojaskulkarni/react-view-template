@@ -161,6 +161,15 @@ export interface ViewPanelDescriptor {
    * panel's landing rule decides, exactly as before this field
    * existed. */
   subView?: "layout" | "form";
+  /** Floating panels (Dec 24, 2026): the panel opens as a
+   * FLOATING Dockview group over the surface — movable,
+   * resizable, maximizable through the framework's floating
+   * machinery — regardless of the layout mode, and restores
+   * floating from a saved layout. The Ask panel is the first
+   * user (the Dashboard Template's floating Ask, ported to a
+   * real Dockview panel). Absent/false = the mode's normal
+   * placement rules apply. */
+  floating?: boolean;
 }
 
 /** The panel id for a record's panel — the SAME id recordPanelId
@@ -267,6 +276,7 @@ export function sanitizeViewPanels(raw: unknown): ViewPanelDescriptor[] {
       if ((f.action === "create" || f.action === "edit") && typeof f.entity === "string") desc.form = { action: f.action, entity: f.entity };
     }
     if (typeof d.panelId === "string") desc.panelId = d.panelId;
+    if (d.floating === true) desc.floating = true;
     if (d.subView === "layout" || d.subView === "form") desc.subView = d.subView;
     if (d.query && typeof d.query === "object") {
       const q = d.query as Record<string, unknown>;

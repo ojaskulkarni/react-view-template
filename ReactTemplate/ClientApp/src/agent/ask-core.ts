@@ -10,7 +10,7 @@
 
 /** The PanelHost library version (LIBRARY.md carries the
  * boundary and the inclusion/upgrade procedures). */
-export const PANELHOST_LIBRARY_VERSION = "0.2.0";
+export const PANELHOST_LIBRARY_VERSION = "0.3.0";
 //
 // Contents:
 //   - the Ask SETTINGS shape + defaults (the gate is a setting
@@ -139,12 +139,21 @@ export function verbsForCategory(category: PanelCategory): PanelVerb[] {
 }
 
 /** The category of a panel from its descriptor identity: MVC
- * bodies are the mvc category; the direct-entity panel ids carry
- * the "direct-" prefix; everything else the shell hosts is a
- * predefined (built-in) panel. Hosts with more categories extend
- * this one function — addressing and verbs all flow from it. */
+ * bodies are the mvc category; direct entity panels are the
+ * direct category — their panel key is "direct-entity" and
+ * their ids are "view-direct-<entity>" (direct-entity-core's
+ * directEntityPanelId; the bare "direct-" prefix is also
+ * accepted for hosts that mint ids that way); everything else
+ * the shell hosts is a predefined (built-in) panel. Hosts with
+ * more categories extend this one function — addressing and
+ * verbs all flow from it. (Dec 24, 2026, ask/layout round: the
+ * "view-direct-" / panel-key cases were added when the
+ * title-bar tint work found real direct panels classifying as
+ * predefined — their ids never carried the bare prefix.) */
 export function categoryForPanelId(panelId: string, panelKey?: string): PanelCategory {
-  if (panelId.startsWith("direct-")) return "direct";
+  if (panelKey === "direct-entity" || panelId.startsWith("direct-") || panelId.startsWith("view-direct-")) {
+    return "direct";
+  }
   if (
     panelKey === "mvc-master" ||
     panelKey === "mvc-edit" ||
@@ -158,6 +167,20 @@ export function categoryForPanelId(panelId: string, panelKey?: string): PanelCat
     return "mvc";
   }
   return "predefined";
+}
+
+/** The title-bar tint for a panel's category (Dec 24, 2026,
+ * Ojas's spec, LIGHT shades): predefined panels keep the
+ * standard title bar (no tint class); MVC-based panels get a
+ * light blue tint; direct entity panels a light green tint.
+ * The binding's tab component applies this class to the tab;
+ * shell.css carries the shades. Pure so the mapping is pinned
+ * by tests, not by rendering. */
+export function tabTintClassForPanel(panelId: string, panelKey?: string): string {
+  const category = categoryForPanelId(panelId, panelKey);
+  if (category === "mvc") return "tab-tint-mvc";
+  if (category === "direct") return "tab-tint-direct";
+  return "";
 }
 
 // --------------------------------------------------------- addressing

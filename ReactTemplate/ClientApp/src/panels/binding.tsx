@@ -58,16 +58,19 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type MutableRefObject,
   type ReactElement,
 } from "react";
 import {
+  DockviewDefaultTab,
   DockviewReact,
   themeLight,
   type DockviewApi,
   type DockviewReadyEvent,
   type IDockviewHeaderActionsProps,
   type IDockviewPanel,
+  type IDockviewPanelHeaderProps,
   type SerializedDockview,
 } from "dockview-react";
 import {
@@ -110,7 +113,8 @@ import {
   type LayoutMode,
 } from "../store/layoutSlice";
 import { libraryLog } from "../store/log";
-import { useAppDispatch, useAppSelector } from "../store/store";
+import { store, useAppDispatch, useAppSelector } from "../store/store";
+import { tabTintClassForPanel } from "../agent/ask-core";
 
 // ------------------------------------------------------------ runtime
 // The live binding's shared state, reached by the header-action
@@ -221,6 +225,33 @@ const PANEL_COMPONENTS = {
   [PANEL_ENGINE.contentComponent]: ViewPanel,
 };
 
+// ------------------------------------------------------------ tab tint
+// The tab component (Dec 24, 2026): the framework's default tab,
+// wrapped so the tab can carry the panel-category TINT (Ojas's
+// title-bar coloring, LIGHT shades): predefined panels keep the
+// standard title bar; MVC-based panels tint light blue; direct
+// entity panels tint light green (ask-core's
+// tabTintClassForPanel; shell.css carries the shades). The
+// descriptor lookup reads the store singleton through
+// useSyncExternalStore — Dockview renders tabs through its own
+// portal machinery, and the store is the one channel that
+// reaches it regardless of the React tree's shape.
+
+function PanelTab(props: IDockviewPanelHeaderProps): ReactElement {
+  const tint = useSyncExternalStore(
+    (cb) => store.subscribe(cb),
+    () => {
+      const descriptor = selectPanels(store.getState()).find((p) => p.id === props.api.id);
+      return tabTintClassForPanel(props.api.id, descriptor?.panelId);
+    },
+  );
+  return (
+    <div className={tint ? `rvt-tab-tint ${tint}` : "rvt-tab-tint"}>
+      <DockviewDefaultTab {...props} />
+    </div>
+  );
+}
+
 // ------------------------------------------------------------ surface
 
 export interface PanelSurfaceProps {
@@ -273,6 +304,12 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
    * not already in the effective mode. Null until the first
    * build/restore lands. */
   const builtModeRef = useRef<LayoutMode | null>(null);
+  /** True only while buildFromPanels runs for the layout menu's
+   * explicit DOCK request: that one build docks even floating
+   * descriptors (dropping floating groups is the action's whole
+   * point). Every other build — restore, reset, mode rebuild —
+   * keeps floating descriptors floating. */
+  const dockBuildRef = useRef<boolean>(false);
   const engineHolderRef = useRef<MutableRefObject<PanelEngineFacade | null>>(props.engineRef);
 
   useLayoutEffect(() => {
@@ -527,7 +564,12 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
       // 2026). Focus-or-create was already decided above — an
       // existing panel never reaches this code.
       const activeId = api.activePanel?.id;
-      const placement = panelAddPlacement(layoutModeRef.current, activeId, descriptor.id);
+      // A FLOATING descriptor (the Ask panel) floats in EVERY
+      // layout mode — the mode's placement rules do not apply
+      // to it (Dec 24, 2026).
+      const placement = descriptor.floating
+        ? { floating: true as const }
+        : panelAddPlacement(layoutModeRef.current, activeId, descriptor.id);
       api.addPanel({
         id: descriptor.id,
         component: PANEL_ENGINE.contentComponent,
@@ -672,6 +714,19 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     api.clear();
     descriptorsRef.current = new Map(list.map((d) => [d.id, d]));
     list.forEach((descriptor, index) => {
+      if (descriptor.floating && !dockBuildRef.current) {
+        // Floating descriptors (the Ask panel) float on every
+        // build — restore, reset, mode rebuild — except the
+        // explicit Dock build (dockBuildRef).
+        api.addPanel({
+          id: descriptor.id,
+          component: PANEL_ENGINE.contentComponent,
+          title: descriptor.title,
+          params: { descriptor } satisfies ViewPanelParams,
+        });
+        floatPanelGroup(api, descriptor.id, index);
+        return;
+      }
       if (layoutModeRef.current === "stacked" && index > 0) {
         api.addPanel({
           id: descriptor.id,
@@ -855,7 +910,9 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
     if (!api) return;
     sessionRef.current = null;
     maxAppliedSizeRef.current = null;
+    dockBuildRef.current = arrangementRequest.mode === "docked";
     buildFromPanels(api, envelopeRef.current.panels);
+    dockBuildRef.current = false;
     syncLayout();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrangementRequest]);
@@ -927,6 +984,7 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
       <DockviewReact
         theme={themeLight}
         components={PANEL_COMPONENTS}
+        defaultTabComponent={PanelTab}
         rightHeaderActionsComponent={PanelHeaderActions}
         onReady={onReady}
         defaultRenderer="always"

@@ -315,6 +315,12 @@ describe("launcher sections", () => {
       // Dec 24, 2026 (Phase 3): the Entity Diagram panel joined
       // the certified section.
       "view-er-diagram",
+      // Dec 24, 2026 (ask/layout round): the two schema chart
+      // panels joined the certified section — they are the
+      // default layout's chart panels, registered so the
+      // launcher can reopen them after a close.
+      "view-ledger-chart",
+      "view-expense-chart",
     ]);
     expect(certified.some((p) => p.id.startsWith("view-mvc-"))).toBe(false);
   });

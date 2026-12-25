@@ -9,6 +9,12 @@
 
 .app-shell { display: flex; flex-direction: column; height: 100vh; }
 .app-shell .app-header { margin: 12px 12px 0; flex: none; }
+/* The header band carries the signed-in identity at its right
+   end (Dec 24, 2026): the server user when the MVC host
+   authenticated the session, the demo user in the standalone
+   shell; nothing when signed out. */
+.app-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.app-identity { margin: 4px 0 0; white-space: nowrap; }
 .app-body { flex: 1; display: flex; min-height: 0; padding: 12px; gap: 12px; }
 
 /* Launcher — the left side view / menu. */
@@ -277,12 +283,12 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
 /* The Ask raw-SELECT result table (Dec 24, 2026): the data is
    complete (no cap); the wrapper scrolls as a rendering
    detail. */
-.launcher-ask-table {
+.ask-panel-table {
   max-height: 260px;
   overflow: auto;
   margin-top: 4px;
 }
-.launcher-ask-table table {
+.ask-panel-table table {
   font-size: 0.78rem;
   margin-bottom: 0;
 }
@@ -320,19 +326,44 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
   transition: outline-color 0.3s ease;
 }
 
-/* The launcher's Ask box (Dec 24, 2026). */
-.launcher-ask { margin-top: 1rem; }
-.launcher-ask form { display: flex; gap: 0.35rem; }
-.launcher-ask input[type="text"] { flex: 1 1 auto; min-width: 0; }
-.launcher-ask-log { margin: 0.5rem 0 0; padding: 0; list-style: none; }
-.launcher-ask-log li { margin: 0.25rem 0; }
-.launcher-ask-log .ask-user { font-weight: 600; }
-.launcher-ask-pending { margin-top: 0.5rem; }
+/* The Ask PANEL (Dec 24, 2026): a floating Dockview panel —
+   the prompt form, the reply log, the held-update confirmations.
+   (Was the launcher's docked Ask box until the same evening;
+   the launcher classes went with the move — no dead CSS.) */
+.ask-panel form { display: flex; gap: 0.35rem; margin-top: 8px; }
+.ask-panel input[type="text"] { flex: 1 1 auto; min-width: 0; }
+.ask-panel-log { margin: 0.5rem 0 0; padding: 0; list-style: none; }
+.ask-panel-log li { margin: 0.25rem 0; }
+.ask-panel-log .ask-user { font-weight: 600; }
+.ask-panel-pending { margin-top: 0.5rem; }
+
+/* The floating Ask BUTTON (Dec 24, 2026): a pill fixed over
+   the surface's lower-right corner, the React Dashboard
+   Template's arrangement — accent-filled, shadowed, shown
+   only while the Ask panel is closed (App.tsx). It mirrors
+   the launcher toggle's placement on the opposite side. */
+.ask-fab { position: fixed; right: 24px; bottom: 24px; z-index: 50;
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; min-height: 42px;
+  border: 1px solid #46648c; background: #46648c; color: #fff;
+  border-radius: 999px; box-shadow: var(--card-shadow); cursor: pointer; font: inherit; font-weight: 600; }
+.ask-fab:hover { background: #3a5578; }
+
+/* Title-bar coloring by panel type (Dec 24, 2026, LIGHT
+   shades): the binding's tab component wraps the default tab
+   in .rvt-tab-tint; the category class tints the whole tab —
+   MVC-based panels light blue, direct entity panels light
+   green; predefined panels carry no tint class and keep the
+   standard title bar. Subtle on purpose. */
+.rvt-tab-tint { height: 100%; display: flex; align-items: stretch; }
+.rvt-tab-tint .dv-default-tab { flex: 1; }
+.rvt-tab-tint.tab-tint-mvc { background: #dbeafe; }
+.rvt-tab-tint.tab-tint-direct { background: #dcfce7; }
+.panel-surface .dv-tab:has(> .tab-tint-mvc) { background: #dbeafe; }
+.panel-surface .dv-tab:has(> .tab-tint-direct) { background: #dcfce7; }
 
 /* Ask voice controls (Dec 24, 2026): the mic + speaker buttons
    sit in the Ask form's row. */
 .ask-voice-controls { display: inline-flex; gap: 4px; margin-left: 4px; }
-.launcher-ask-compact { margin-top: 10px; }
 
 /* Export menu (Dec 24, 2026): the download control is subtle
    by direction — a small icon button in the panel toolbar

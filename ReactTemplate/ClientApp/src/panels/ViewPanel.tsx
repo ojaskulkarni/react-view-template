@@ -40,6 +40,8 @@ import { MvcContactEditBody, MvcContactsMasterBody, MvcEditBody, MvcMasterBody, 
 import { DiagnosticsBody } from "./diagnostics";
 import { ErDiagramBody } from "../schema/er-diagram";
 import { DirectEntityBody } from "../schema/direct-entity";
+import { SchemaChartBody } from "../schema/chart-panels";
+import { AskPanelBody } from "../agent/AskPanel";
 
 /** What the binding passes a panel at add time. After a restore
  * from a serialized layout the params ride along; the descriptor
@@ -92,6 +94,12 @@ const BODY_BY_PANEL: Record<string, BodyRenderer> = {
   diagnostics: () => <DiagnosticsBody />,
   "er-diagram": () => <ErDiagramBody />,
   "direct-entity": (p) => <DirectEntityBody {...p} />,
+  // The schema chart panels (Dec 24, 2026): the Ledger Chart
+  // and the Monthly Expenses chart of the default layout.
+  "ledger-chart": (p) => <SchemaChartBody {...p} />,
+  "expense-chart": (p) => <SchemaChartBody {...p} />,
+  // The floating Ask panel (Dec 24, 2026).
+  ask: (p) => <AskPanelBody {...p} />,
 };
 
 const BODY_BY_KIND: Record<string, BodyRenderer> = {

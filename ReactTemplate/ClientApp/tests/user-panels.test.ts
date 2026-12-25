@@ -39,6 +39,9 @@ const STANDARD_PANELS = [
   // the entries + payment-records masters and the Entity Diagram
   // joined the standard set server-side.
   "view-mvc-entries", "view-mvc-paymentRecords", "view-er-diagram",
+  // Dec 25, 2026 (Ojas's decision): the two chart panels joined
+  // the standard set server-side — mirrors PanelHostAuth.
+  "view-ledger-chart", "view-expense-chart",
 ];
 const MANAGEMENT_PANELS = [
   "view-users", "view-compliance", "view-diagnostics", "view-mvc-users",
@@ -66,9 +69,11 @@ afterEach(() => resetCurrentUserProfile());
 describe("the seeded panel sets (as data)", () => {
   test("the regular user's default set is the explicit standard set — defined, not empty", () => {
     expect(REGULAR.panels).toEqual(STANDARD_PANELS);
-    // 14 since Phase 3 (Dec 24, 2026): + entries/payment-records
-    // masters + the Entity Diagram (was 11 through Phase 2).
-    expect(REGULAR.panels.length).toBe(14);
+    // 16 since Dec 25, 2026: + the two chart panels (Ledger
+    // Chart + Monthly Expenses) joined the standard set (was 14
+    // since Phase 3 added the entries/payment-records masters +
+    // the Entity Diagram; 11 through Phase 2).
+    expect(REGULAR.panels.length).toBe(16);
     expect(REGULAR.panels).toContain("view-mvc-contacts");
     expect(REGULAR.panels).toContain("view-search");
   });
