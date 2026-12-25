@@ -9,6 +9,8 @@ change: what changed, and which versions work together.
 
 | Library | Manifest | Host requirements |
 |---|---|---|
+| 0.7.0 | v1 | Same as 0.6.0 — no new host requirements (client-only round; the saved panel settings ride the existing persisted layout slice — payloads saved by older builds rehydrate safely, the settings map defaulting to empty) |
+| 0.6.0 | v1 | Same as 0.5.1 — no new host requirements (client-only round; Bootstrap 5 was already a client dependency and its CSS already the base layer — 0.6.0 also loads its JS bundle in the client entry) |
 | 0.5.1 | v1 | Same as 0.5.0 — no new host requirements (persisted-layout compatibility fix, client-only) |
 | 0.5.0 | v1 | Same as 0.4.0, plus the OPTIONAL `Shell` configuration section (startup visibility; omitted = everything shown). The manifest document gains an additive `shell` member — the version stays 1 and shells that do not know the member ignore it |
 | 0.4.0 | v1 | Same as 0.3.1 — no new host requirements (shell-only behaviors) |
@@ -29,6 +31,119 @@ Rules:
   behavior switches.
 
 ## Changelog
+
+### 0.7.0 — Dec 25, 2026 (Dashboard query option + saved panel settings + Back on the panel)
+
+- **The Dashboard Template's toolbar query option,
+  integrated as the standard** (per Ojas's standing plan —
+  the dashboard chart panel's CODE is the standard
+  implementation, ported, not paralleled). The predefined
+  chart panels, the direct entity panels, and the related
+  panels (the direct entity body opened from related-record
+  buttons) gain the query builder in their toolbars:
+  conditions over the entity's declared fields (field /
+  comparison / value; contains, is exactly, starts with,
+  does not contain, is empty, is not empty), AND-combined
+  with each other and with the toolbar text filter, cap 8,
+  with a live filtered count. `src/schema/query-conditions.ts`
+  ports @ojaskulkarni/dashboard-ui 0.8.6's
+  `applyQueryConditions` (adapted at one seam: schema rows
+  are field-keyed records, not `{values}` wrappers);
+  `src/schema/QueryConditionsEditor.tsx` adapts its
+  QueryBuilderFields to Bootstrap markup and schema field
+  lists. List and chart both render from the filtered rows.
+  The chart panels also gain the dashboard's list↔chart
+  relationship: a List/Chart toggle and legend groups as
+  buttons that open the list filtered to the group. NOT
+  ported, with reasons in DELIVERY-panel-list-filters.md:
+  the entity picker (a panel's entity is fixed by its
+  descriptor), the created-date condition (the schema
+  declares no created field), named saved views (no
+  configuration store to write them into), the relationship
+  pull-in (RVT's Related buttons already do that job), and
+  Recharts (the standing no-new-dependencies rule; ChartView
+  is the deliberate SVG implementation). MVC panels are out
+  of scope this round.
+- **Panel settings are saved with the panel** (the
+  dashboard's saved-spec behavior, in RVT's state model):
+  a schema panel's text filter, query conditions, List/Chart
+  view, and chart settings (chart type, group field, group
+  lens) persist in the layout slice's per-panel map
+  (`src/schema/panel-settings.ts`; `panelSettingsChanged` /
+  `selectPanelSettings`), keyed by descriptor id, and are
+  restored on reopen and on reload. Persisted payloads from
+  older builds rehydrate safely (the map defaults to empty;
+  the selector sanitizes defensively). Reset layout clears
+  the saved settings with the arrangement. The query
+  editor's open state and the entity form's values are not
+  saved — interaction state, not settings.
+- **Back is on the panel, in every mode.** The panel
+  header's Back (0.6.0: Single mode only) now applies to
+  every docked (grid) panel in every layout mode — the
+  pure rule `panelHeaderBackApplies` takes no mode — and
+  the launcher drawer's Back (0.4.0) is removed: one Back,
+  on the panel. History composition and the "No panel to
+  go back to" disabled semantics are unchanged; floating
+  and popout groups render no Back.
+
+### 0.6.0 — Dec 25, 2026 (Single-mode split + Ask mobile fit + hide everywhere + toolbar Back + Bootstrap 5 menus)
+
+- **Single mode is a master-detail split**: the launcher
+  placement gains a mode-aware rule (`launcherPlacementInMode`
+  / `selectLauncherPlacementInMode` in the layout slice). In
+  Single mode the launcher list stays the left column beside
+  the one open panel at every open count; other modes keep
+  the open-count rule. The mode taken is the EFFECTIVE mode,
+  so on a mobile viewport (presentation tabbed) the split
+  never applies — the launcher opens as the overlay drawer
+  and the panel keeps the full width. Presentational only:
+  the 0.4.0 one-panel rule, parking, and history are
+  unchanged, and the count-only `selectLauncherPlacement`
+  remains for its existing readers.
+- **Back in the panel toolbar**: in Single mode the docked
+  panel's header-action slot carries a Back button beside
+  maximize/close (the binding's PanelHeaderActions, reading
+  the store through the tab component's
+  useSyncExternalStore channel). Same persisted history,
+  same trim-then-focus/reopen composition, same disabled
+  semantics as the launcher's Back. Floating groups and
+  other modes are unchanged.
+- **Hide means hide everywhere**: the visibility filter
+  reaches the launcher's remaining lists — the Open panels
+  list renders through the new pure
+  `filterOpenEntriesByVisibility` (shell-visibility.ts), and
+  the MVC Related block renders only while MVC is shown.
+  The 0.5.1 rehydration tolerance is untouched.
+- **Ask mobile fit**: fresh floating placements (the Ask
+  panel's open, overlay-mode windows, build-time floats) are
+  fit into the measured surface area by the engine's new
+  pure `fitFloatingGeometry` — an oversized request shrinks
+  to the area less a 12px margin and lands fully on screen;
+  a desktop-size request is untouched. The Ask prompt form
+  wraps so its controls are never clipped on a narrow panel.
+- **Bootstrap 5 menus (directed by Ojas, Dec 25, 2026)**:
+  Bootstrap 5 (already a client dependency; its CSS was
+  already the base layer) now also loads its JS bundle in
+  `main.tsx`, and the shell chrome is Bootstrap markup: the
+  Layout menu is a Bootstrap dropdown (dropup,
+  auto-close="outside" so the visibility checkboxes can flip
+  in a row; show/hide events mirror into the lifted menu
+  state the Escape rule reads), the launcher's Related /
+  Schema relations / Open panels lists are Bootstrap list
+  groups, and the ExportMenu is a Bootstrap dropdown
+  (end-aligned). No react-bootstrap. Bundle impact
+  (production build): JS 926.85 → 1,008.53 kB (+81.68 kB;
+  gzip 251.09 → 274.74 kB, +23.65 kB — the Bootstrap JS
+  bundle), CSS 385.18 → 383.19 kB (−1.99 kB — the custom
+  menu/list CSS Bootstrap replaced was removed).
+- **Next (0.6.1, decided Dec 25, 2026)**: the side split
+  moves onto react-resizable-panels (MIT, zero-dependency;
+  `Group`/`Panel`/`Separator`, collapsible launcher,
+  keyboard-accessible sash), with sizes persisted through
+  its `useDefaultLayout` pluggable storage INTO this layout
+  slice — redux-persist keeps owning migration tolerance.
+  The file-by-file plan is in DELIVERY-single-mode-split.md.
+  Not in 0.6.0: the dependency is not yet added.
 
 ### 0.5.1 — Dec 25, 2026 (Fix: blank page for users with a pre-0.5.0 saved layout)
 

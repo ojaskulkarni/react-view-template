@@ -17,6 +17,13 @@ import { Provider } from "react-redux";
 import { PersistGate } from "redux-persist/integration/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import "bootstrap/dist/css/bootstrap.min.css";
+// Bootstrap 5's JS bundle (Dec 25, 2026, PanelHost 0.6.0):
+// the shell's menus are Bootstrap dropdowns (the launcher's
+// Layout menu, the panels' ExportMenu) whose open state
+// Bootstrap owns through its data API (data-bs-toggle). The
+// bundle (Popper included) is imported for that behavior
+// only — no other Bootstrap JS components are wired up.
+import "bootstrap/dist/js/bootstrap.bundle.min.js";
 import "dockview-react/dist/styles/dockview.css";
 import "./styles/responsive.css";
 import "./styles/shell.css";

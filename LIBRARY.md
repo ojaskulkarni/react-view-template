@@ -1,6 +1,13 @@
 # PanelHost Library — boundary, inclusion, upgrade
 
-**Library version: 0.5.0** (Dec 25, 2026 — the shell
+**Library version: 0.7.0** (Dec 25, 2026 — the Dashboard
+Template's toolbar query option and saved panel settings,
+integrated as the standard for the chart, entity, and related
+panels, and Back moved onto the panel in every mode;
+0.6.0 was the Single-mode
+master-detail split, the Ask mobile fit, hide-everywhere
+visibility, the toolbar Back button, and Bootstrap 5 menus;
+0.5.1 was the saved-layout blank-page fix; 0.5.0 was the shell
 visibility layer: Ask + every panel category shown/hidden at
 runtime and at startup; 0.4.0 was the Single layout mode, the
 Back button, and Close all panels; 0.3.1 was the Ask
@@ -53,6 +60,21 @@ must stay liftable into other hosts (above all the Dashboard-based
 implementation) without surgery. The boundary rule: library files
 never import host-specific code; everything host-specific arrives
 through the seams listed under "What a host supplies".
+
+**The product definition (Ojas, Dec 25, 2026).** The library has
+THREE panel types: (1) the **predefined panel** — a built-in panel
+with the full toolbar; (2) the **MVC form panel** — a panel the
+host's MVC project declares in its panel manifest, with the simple
+toolbar; and (3) the **dynamically loaded entity panel** — a
+schema-driven panel over one entity, generated from the served
+schema document, including the panels opened from related-record
+buttons. Onto that interface the library carries the React
+Dashboard Template's extra features — **more query capability**
+(the toolbar query option, 0.7.0) and **saving the settings** (a
+panel's query, filters, and chart settings persist with the panel,
+0.7.0). The end goal: a library-based interface that can be
+incorporated into ANY MVC application as a standard, tested
+library.
 
 ## What is in the library
 
@@ -243,6 +265,128 @@ panel bodies.
   however the toggles stand, and hiding a category changes
   nothing about sign-in, roles, or the Ask confirmation
   gate.
+
+### Shell behaviors (0.6.0, Dec 25, 2026)
+
+- **Single mode is a master-detail split.** The launcher
+  placement gains the mode-aware rule
+  (`launcherPlacementInMode`, read by the shell frame through
+  `selectLauncherPlacementInMode`): in Single mode the
+  launcher list stays on screen as the left column and the
+  one open panel renders to its right — the master half never
+  steps aside behind the toggle while a panel is open. Every
+  other mode keeps the open-count rule (nothing open → the
+  column; anything open → the toggle + overlay drawer). On a
+  mobile viewport the effective mode is tabbed, so the split
+  never presents there: the launcher opens as the overlay
+  drawer and the open panel keeps the full width — the
+  standard Material/Fluent responsive pattern. The split is
+  presentational only: the one-panel rule, parking, and
+  history are unchanged from 0.4.0. (A resizable sash for this
+  split, on react-resizable-panels, is the scheduled 0.6.1
+  follow-on — see DELIVERY-single-mode-split.md.)
+- **Back in the panel toolbar (Single mode).** The docked
+  panel's header-action slot (the binding's
+  PanelHeaderActions, beside maximize/close) carries a Back
+  button in Single mode — the launcher's Back is no longer
+  the only seat. It drives the SAME persisted history with
+  the same composition (trim to the target, focus when open,
+  reopen when taken away) and the same disabled semantics
+  ("No panel to go back to"). Floating groups (the Ask
+  panel) and every other mode render the framework pair
+  alone.
+- **Hide means hide everywhere.** The 0.5.0 visibility
+  filter now also covers the launcher's remaining list
+  surfaces: the Open panels list renders through
+  `filterOpenEntriesByVisibility` (a panel restored from a
+  saved layout can be open while its category is hidden —
+  it no longer appears in the left list either), and the
+  MVC Related block renders only while MVC is shown (its
+  entries open MVC masters and create forms). Sections and
+  schema-relations entries were already filtered in 0.5.0.
+- **Ask fits a phone.** A floating group the shell opens
+  fresh (the Ask panel, the overlay mode's windows) is FIT
+  into the measured surface area before it is placed (the
+  engine's `fitFloatingGeometry`): an oversized request
+  shrinks to the area less a 12px margin and lands fully on
+  screen — on a phone the Ask panel is the screen's width
+  less the margins, with every control reachable; on a
+  desktop the usual 760×500 request is untouched. Inside the
+  panel, the prompt form wraps, so the input and the
+  Ask/Attach/voice controls are never clipped. Restore and
+  maximize geometry keep the older clamp rules (exact size,
+  position pulled in) — the fit governs fresh placement only.
+- **The shell's menus are Bootstrap 5.** Bootstrap 5 was
+  already the shell's base CSS layer and a package
+  dependency; 0.6.0 puts its JS bundle (imported in
+  `main.tsx`) and its dropdown/list markup under the shell
+  chrome: the launcher's Layout menu is a Bootstrap dropdown
+  (dropup; `data-bs-auto-close="outside"` keeps it open
+  across visibility-checkbox flips; Bootstrap's show/hide
+  events mirror into the lifted menu state the binding's
+  Escape rule reads), the launcher's Related / Schema
+  relations / Open panels lists are Bootstrap list groups,
+  and the panels' ExportMenu is a Bootstrap dropdown
+  (end-aligned). No react-bootstrap — plain classes + the
+  bundle, per the adoption note in
+  DELIVERY-single-mode-split.md. Custom menu/list CSS the
+  markup made redundant was removed from shell.css.
+
+### Shell behaviors (0.7.0, Dec 25, 2026)
+
+- **The toolbar query option (the Dashboard Template's chart
+  panel, integrated as the standard).** The predefined chart
+  panels, the direct entity panels, and the related panels
+  (the direct entity body opened from related-record buttons)
+  carry the Dashboard Template's per-panel query builder in
+  their toolbars: a "Query (n)" toggle opens condition rows
+  over the entity's declared fields — field, comparison
+  (contains / is exactly / starts with / does not contain /
+  is empty / is not empty), value — combined with AND and
+  with the toolbar's text filter; "+ Add condition" (cap 8),
+  Remove per row, and "Clear query" complete the builder.
+  The list AND the chart render from the filtered rows, so
+  the two views can never disagree. The implementation is
+  the dashboard code ported, not paralleled
+  (`src/schema/query-conditions.ts` from
+  @ojaskulkarni/dashboard-ui 0.8.6's `applyQueryConditions`;
+  `src/schema/QueryConditionsEditor.tsx` from its
+  QueryBuilderFields) — DELIVERY-panel-list-filters.md states
+  file by file what was integrated, what was adapted, and
+  what was deliberately not ported and why. The chart panels
+  also gain the dashboard's list↔chart relationship: a
+  List/Chart toggle beside the chart, and legend groups as
+  buttons that bring up the list filtered to that group
+  ("show all" clears it). MVC panels are out of this round's
+  scope (see the delivery note).
+- **Panel settings are saved with the panel.** A schema
+  panel's chosen query (text filter + conditions), its
+  List/Chart view, and its chart settings (chart type; the
+  entity panel's group field; the chart panel's group lens)
+  persist in the layout slice's per-panel settings map
+  (`src/schema/panel-settings.ts`; the slice's
+  `panelSettingsChanged` / `selectPanelSettings`), keyed by
+  the panel descriptor's id. The layout slice is the
+  persisted slice, so the settings ride the same
+  save/restore path as the arrangement: close and reopen a
+  panel, or reload the app, and the panel comes back as it
+  was left. A panel that was never tuned lands on its body's
+  own defaults (chart panels open on the chart, entity
+  panels on the list). Reset layout clears the saved
+  settings with the arrangement. Not saved, deliberately:
+  the query editor's open state and the entity form's
+  values — interaction state, not settings.
+- **Back is on the panel, in every mode.** The 0.6.0 rule
+  (Back in the panel header, Single mode only) and the
+  launcher drawer's Back (0.4.0) are both superseded: Back
+  now renders in the panel header actions wherever the
+  panel sits in a docked (grid) group — every layout mode —
+  and the launcher carries no Back at all. One Back, on the
+  panel. The persisted history, its composition (trim to
+  the target, focus when open, reopen when taken away), and
+  the disabled semantics ("No panel to go back to") are
+  unchanged; floating and popout groups (the Ask panel)
+  have no panel header history and render no Back.
 
 ## What a host supplies
 

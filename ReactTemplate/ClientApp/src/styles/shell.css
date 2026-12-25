@@ -29,32 +29,20 @@
   letter-spacing: .06em; color: var(--muted); }
 .launcher-related h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase;
   letter-spacing: .06em; color: var(--muted); }
-.launcher-related ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.launcher-related li { display: flex; gap: 6px; align-items: stretch; }
-.launcher-related li > button:first-child { flex: 1; text-align: left; border: 1px solid var(--line);
-  background: #fff; color: var(--ink); border-radius: 10px; padding: 8px 12px; cursor: pointer;
-  min-height: 40px; display: flex; flex-direction: column; gap: 2px; font: inherit; }
-.launcher-related li > button:first-child:hover { background: var(--ui-hover-bg); }
-.launcher-related-create { border: 1px solid var(--line); background: #fff; color: var(--ink);
-  border-radius: 10px; padding: 8px 10px; cursor: pointer; font: inherit; white-space: nowrap; }
-.launcher-related-create:hover { background: var(--ui-hover-bg); }
-.launcher-open ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.launcher-open button { width: 100%; text-align: left; border: 1px solid var(--line);
-  background: #fff; color: var(--ink); border-radius: 10px; padding: 8px 12px; cursor: pointer;
-  min-height: 40px; display: flex; flex-direction: column; gap: 2px; font: inherit; }
-.launcher-open button:hover { background: var(--ui-hover-bg); }
-.launcher-open button.on { background: #46648c; color: #fff; border-color: #46648c; font-weight: 700; }
-.launcher-open button.on .sub { color: #dbe4f0; }
+/* The launcher's lists (Related / Schema relations / Open
+   panels) are Bootstrap list groups since PanelHost 0.6.0 —
+   Bootstrap owns the item chrome; the one template override is
+   the muted detail line staying readable on the active
+   (primary-filled) open-panel item. */
+.launcher-open .list-group-item.active .sub { color: #dbe4f0; }
 .launcher-layout { margin-top: auto; position: relative; }
-.launcher-layout > button { width: 100%; border: 1px solid var(--line); background: #fff;
+/* The Back button (a direct child) and the Layout dropdown's
+   toggle share the launcher's pill chrome. The menu itself is
+   a Bootstrap dropdown-menu since 0.6.0 — Bootstrap owns its
+   positioning and item styling; no menu rules remain here. */
+.launcher-layout > button, .launcher-layout .dropdown-toggle { width: 100%; border: 1px solid var(--line); background: #fff;
   color: var(--ink); border-radius: 999px; padding: 9px 16px; cursor: pointer; min-height: 42px; font: inherit; }
-.launcher-layout > button:hover { background: var(--ui-hover-bg); }
-.launcher-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px);
-  background: #fff; border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: var(--card-shadow); padding: 6px; display: flex; flex-direction: column; gap: 4px; z-index: 40; }
-.launcher-menu button { border: 0; background: transparent; color: var(--ink); text-align: left;
-  padding: 9px 12px; border-radius: 8px; cursor: pointer; min-height: 40px; font: inherit; }
-.launcher-menu button:hover { background: var(--ui-hover-bg); }
+.launcher-layout > button:hover, .launcher-layout .dropdown-toggle:hover { background: var(--ui-hover-bg); }
 
 /* Panel surface — the desktop area. Dockview's root fills it. */
 .panel-surface { flex: 1; min-width: 0; position: relative; background: #fff;
@@ -74,6 +62,10 @@
   display: inline-flex; align-items: center; justify-content: center; }
 .rvt-header-actions button:hover { background: var(--ui-hover-bg); }
 .rvt-header-actions button:disabled { opacity: .4; cursor: default; }
+/* The single-mode Back button (PanelHost 0.6.0): a labeled
+   button, not an icon — it takes its natural width beside the
+   maximize/close pair instead of the pair's fixed 28px box. */
+.rvt-header-actions .rvt-header-back { width: auto; padding: 0 8px; font-size: 12px; white-space: nowrap; }
 
 /* Launcher toggle + drawer (App.tsx): whenever a panel is
    open, the host renders no launcher column — the placement is
@@ -127,9 +119,9 @@
 .launcher-auth button:hover { background: var(--ui-hover-bg); }
 .launcher-auth button .sub { color: var(--muted); }
 
-/* Layout menu: separator + the current-mode marker. */
-.launcher-menu-sep { border-top: 1px solid var(--line); margin: 4px 2px; }
-.launcher-menu button.on { background: var(--ui-hover-bg); font-weight: 700; }
+/* Layout menu separators and the current-mode marker are
+   Bootstrap's since 0.6.0 (dropdown-divider / dropdown-item
+   .active) — no rules remain here. */
 
 /* Contact no-access state, where the surface would be. */
 .no-access { flex: 1; min-width: 0; margin-bottom: 0; }
@@ -329,8 +321,15 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
 /* The Ask PANEL (Dec 24, 2026): a floating Dockview panel —
    the prompt form, the reply log, the held-update confirmations.
    (Was the launcher's docked Ask box until the same evening;
-   the launcher classes went with the move — no dead CSS.) */
-.ask-panel form { display: flex; gap: 0.35rem; margin-top: 8px; }
+   the launcher classes went with the move — no dead CSS.)
+   Mobile fit (Dec 25, 2026, PanelHost 0.6.0): the panel box
+   itself is fitted to the surface when it floats (the
+   binding's fitFloatingGeometry), and inside it the prompt
+   form WRAPS — on a phone-width panel the input takes a row
+   and the Ask / Attach / voice controls flow onto the next,
+   so no control is ever clipped off the panel's edge. */
+.ask-panel { max-width: 100%; }
+.ask-panel form { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 8px; }
 .ask-panel input[type="text"] { flex: 1 1 auto; min-width: 0; }
 .ask-panel-log { margin: 0.5rem 0 0; padding: 0; list-style: none; }
 .ask-panel-log li { margin: 0.25rem 0; }
@@ -386,30 +385,7 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
   color: var(--bs-body-color, #212529);
   background: rgba(127, 127, 127, 0.12);
 }
-.export-menu-list {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: 30;
-  display: block;
-  min-width: 130px;
-  background: var(--bs-body-bg, #fff);
-  border: 1px solid var(--bs-border-color, #dee2e6);
-  border-radius: 6px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
-  padding: 4px;
-}
-.export-menu-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 4px 8px;
-  font-size: 12px;
-  cursor: pointer;
-  border-radius: 4px;
-}
-.export-menu-item:hover {
-  background: rgba(127, 127, 127, 0.12);
-}
+/* The format list is a Bootstrap dropdown-menu since
+   PanelHost 0.6.0 (end-aligned — the control sits at the
+   toolbar's right edge): Bootstrap owns its positioning and
+   item styling; no list rules remain here. */

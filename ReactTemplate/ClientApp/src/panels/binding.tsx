@@ -31,7 +31,15 @@
 //      (viewPanelHeaderCount = 1). The template's spec'd chrome is
 //      maximize + close ONLY; the engine's library actions (back,
 //      dock, refresh, …) get their buttons when their behaviors
-//      land with the step-4 panels.
+//      land with the step-4 panels. One has landed: the Back
+//      button (PanelHeaderActions below) — 0.6.0 seated it in
+//      the docked panel's header actions in SINGLE mode only;
+//      0.7.0 (Dec 25, 2026) makes it the panel-level control
+//      Ojas directed ("on panel where applicable, not in
+//      layout"): every docked group in every mode carries it
+//      (the engine's panelHeaderBackApplies), and the
+//      launcher's own Back is gone — one Back, on the panel,
+//      driving the same persisted history.
 //   7. Desktop-area geometry is MEASURED (the surface element's
 //      bounding box, re-measured on resize); a ResizeObserver
 //      drives remaximizedRequest while a floating-maximize
@@ -81,6 +89,7 @@ import {
   desktopSpaceGeometry,
   dockedPanelPosition,
   escapeClosesPanel,
+  fitFloatingGeometry,
   floatingMaximizeSession,
   maximizedRequestGeometry,
   nextMaximizeCorrection,
@@ -88,6 +97,7 @@ import {
   panelAddPlacement,
   panelIdsForCloseDocked,
   panelIdsForCloseOthers,
+  panelHeaderBackApplies,
   panelIdsToCloseForSingleOpen,
   parseDockviewLayout,
   remaximizedRequest,
@@ -108,8 +118,10 @@ import { facadeRef as sharedFacadeRef, isPanelDirty, setPanelDirty } from "./fac
 import {
   PANEL_REGISTRY,
   layoutChanged,
+  panelHistoryNavigated,
   panelHistoryPushed,
   selectArrangementRequest,
+  selectBackTarget,
   selectEffectiveLayoutMode,
   selectEnvelope,
   selectLayoutMode,
@@ -185,8 +197,60 @@ function PanelHeaderActions(props: IDockviewHeaderActionsProps): ReactElement {
   const rt = runtime;
   const maximized = panelId && rt ? rt.isMaximized(panelId) : false;
 
+  // The panel Back button (Dec 25, 2026, PanelHost 0.6.0;
+  // placement generalized 0.7.0): the open panel's own
+  // toolbar — this header-action slot — carries a Back button
+  // beside the maximize/close pair. 0.6.0 seated it in single
+  // mode only, with a second Back in the launcher; 0.7.0
+  // follows Ojas's placement rule ("back button will be on
+  // panel where applicable, not in layout"): the button
+  // renders for every DOCKED group in every layout mode —
+  // the engine's panelHeaderBackApplies decides from the
+  // panel's location alone, so floating groups (the Ask
+  // panel, exempt from the history) render the framework
+  // pair alone — and the launcher's Back is removed. One
+  // Back, on the panel. The store is read through
+  // useSyncExternalStore, the tab component's channel —
+  // Dockview renders these actions through its own portal,
+  // outside the app's React tree. Disabled with nowhere to
+  // go back to — the semantics the launcher's button had.
+  const backTargetId = useSyncExternalStore(
+    (cb) => store.subscribe(cb),
+    () => selectBackTarget(store.getState())?.id ?? "",
+  );
+  const showBack = panelHeaderBackApplies(activePanel?.api.location.type ?? "");
+  const backTarget = showBack ? selectBackTarget(store.getState()) : null;
+  const goBack = () => {
+    if (!rt) return;
+    // Read the target fresh at click time, then the history
+    // composition (unchanged since 0.4.0): trim the history
+    // to the target FIRST, focus it when it is still open,
+    // reopen it from its stored descriptor when a single-mode
+    // switch or a close took it away (the reopen follows the
+    // mode's replace rule, like any open).
+    const state = store.getState();
+    const target = selectBackTarget(state);
+    if (!target) return;
+    store.dispatch(panelHistoryNavigated(target.id));
+    if (selectPanels(state).some((p) => p.id === target.id)) rt.facade.focusPanel(target.id);
+    else rt.facade.openPanel(target);
+    force();
+  };
+
   return (
     <div className="rvt-header-actions">
+      {showBack && (
+        <button
+          type="button"
+          className="rvt-header-back"
+          title={backTarget ? `Back to ${backTarget.title}` : "No panel to go back to"}
+          aria-label="Back to the previous panel"
+          disabled={!backTargetId || !rt}
+          onClick={goBack}
+        >
+          ← Back
+        </button>
+      )}
       {PANEL_HEADER_ACTIONS.filter((a) => a.providedBy === "framework").map((a) => {
         if (a.action === "maximize") {
           return (
@@ -623,11 +687,11 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
       syncLayout();
       libraryLog("panel", `Opened panel ${descriptor.id} ("${descriptor.title}").`);
       // Navigation history (Dec 25, 2026): an OPENED docked
-      // panel is a Back stop — the launcher's Back button walks
-      // the layout slice's panelHistory back to it. Only adds
-      // land here (a focus never reaches this code), and
-      // floating panels are not navigation stops (the slice's
-      // helper enforces that too).
+      // panel is a Back stop — the panel header's Back button
+      // walks the layout slice's panelHistory back to it.
+      // Only adds land here (a focus never reaches this code),
+      // and floating panels are not navigation stops (the
+      // slice's helper enforces that too).
       if (!descriptor.floating) dispatch(panelHistoryPushed(descriptor));
       return { action: "added", panelId: descriptor.id };
     };
@@ -741,15 +805,32 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   /** Float one panel's group over the surface with a cascade
    * offset (overlay mode): the panel must be alone in its group
    * — callers add it in its own group first. Best-effort: a
-   * framework refusal leaves the panel docked. */
+   * framework refusal leaves the panel docked.
+   *
+   * MOBILE FIT (Dec 25, 2026, PanelHost 0.6.0): the requested
+   * geometry is FIT into the measured surface area (the
+   * engine's fitFloatingGeometry) before it is applied — the
+   * fixed 760×500 request fits a desktop untouched, but on a
+   * phone-width surface it would hang off the right edge with
+   * its controls unreachable; the fit shrinks it to the area
+   * less a margin, fully on screen. This is the one placement
+   * every fresh float goes through (the Ask panel's open, the
+   * overlay mode's windows, every build's floating
+   * descriptors), so the fit covers them all. An unmeasured
+   * area (no container yet) applies the request unchanged. */
   const floatPanelGroup = (api: DockviewApi, panelId: string, slot?: number) => {
     const p = api.getPanel(panelId);
     if (!p) return;
     const floatingCount =
       slot ?? api.groups.filter((g) => g.api.location.type === "floating").length;
     const offset = 28 + (floatingCount % 6) * 30;
+    const requested = { x: offset, y: offset, width: 760, height: 500 };
+    const area = measureArea();
+    const geometry = area
+      ? fitFloatingGeometry(requested, { width: area.width, height: area.height })
+      : requested;
     try {
-      api.addFloatingGroup(p.group, { x: offset, y: offset, width: 760, height: 500 });
+      api.addFloatingGroup(p.group, geometry);
     } catch {
       /* best-effort: the panel stays where it was added */
     }

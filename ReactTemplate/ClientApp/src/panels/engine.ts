@@ -567,6 +567,41 @@ export function restoredFloatingGeometry<T extends FloatingGeometry>(saved: T, v
   return clampFloatingGeometry(saved, viewport);
 }
 
+/** The default breathing room (px) fitFloatingGeometry keeps
+ * between a fitted floating group and the viewport's edges. */
+export const FLOATING_FIT_MARGIN_PX = 12;
+
+/** Fit a floating geometry ENTIRELY inside the viewport (Dec
+ * 25, 2026, PanelHost 0.6.0): unlike clampFloatingGeometry —
+ * which never changes sizes, so a group wider than the area
+ * still overflows — the fit SHRINKS an oversized group to the
+ * viewport minus the margin on each side, then places it inside
+ * the margin box (a position already inside stays put). This is
+ * the placement rule for a floating group the shell opens
+ * fresh (the Ask panel, the overlay mode's windows): on a phone
+ * the requested 760px-wide window becomes the screen's width
+ * less the margins, fully on screen with every control
+ * reachable; on a desktop the request is already inside, so
+ * the fit is a no-op. A non-positive viewport dimension leaves
+ * that axis untouched, the clamp's standing convention, so a
+ * caller without a measured area gets the input back unchanged
+ * on that axis. Pure. */
+export function fitFloatingGeometry<T extends FloatingGeometry>(
+  geometry: T,
+  viewport: FloatingViewport,
+  marginPx: number = FLOATING_FIT_MARGIN_PX,
+): T {
+  const fitAxis = (pos: number, size: number, span: number): { pos: number; size: number } => {
+    if (!(span > 0)) return { pos, size };
+    const fittedSize = Math.min(size, Math.max(0, span - marginPx * 2));
+    const fittedPos = Math.min(Math.max(marginPx, pos), Math.max(marginPx, span - marginPx - fittedSize));
+    return { pos: fittedPos, size: fittedSize };
+  };
+  const x = fitAxis(geometry.x, geometry.width, viewport.width);
+  const y = fitAxis(geometry.y, geometry.height, viewport.height);
+  return { ...geometry, x: x.pos, y: y.pos, width: x.size, height: y.size };
+}
+
 // ------------------------------------------- desktop-area geometry
 // The desktop area: the element the panels live in — the area
 // below the app's top bar — MEASURED at runtime (its bounding
@@ -1067,6 +1102,26 @@ export const PANEL_HEADER_ACTIONS: PanelHeaderAction[] = [
   { action: "maximize", label: "Maximize / restore", providedBy: "framework" },
   { action: "close", label: "Close", providedBy: "framework" },
 ];
+
+/** Where the header's Back button applies (Dec 25, 2026,
+ * 0.7.0 — Ojas's placement rule: "back button will be on
+ * panel where applicable, not in layout"). Back is a
+ * PANEL-level control: it renders in the header-action slot
+ * of a DOCKED panel's group — in EVERY layout mode (tabbed,
+ * docked, stacked, overlay, single; the layout mode
+ * deliberately does not enter the rule, because the history
+ * Back walks is recorded the same way in all of them). The
+ * one exclusion is a non-docked location: floating groups
+ * (the Ask panel — exempt from the history by construction)
+ * and popout windows have no panel-history seat, so they
+ * render the framework pair alone. Before 0.7.0 the button
+ * was gated to single mode and a second Back sat in the
+ * launcher; 0.7.0 leaves exactly one Back, on the panel.
+ * Pure: the binding feeds it the active panel's Dockview
+ * location type. */
+export function panelHeaderBackApplies(locationType: string): boolean {
+  return locationType === "grid";
+}
 
 // ------------------------------------------- hierarchy navigation
 // What clicking a hierarchy segment does: the entity level

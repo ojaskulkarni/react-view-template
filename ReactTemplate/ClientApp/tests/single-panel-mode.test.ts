@@ -14,9 +14,11 @@
 //     ask-layout-modes.test.ts established), so launcher-style
 //     opens and Ask directives run against the real rules
 //     without Dockview;
-//   - the Back composition the launcher performs (slice
-//     selector + trim + facade focus/reopen), driven end to
-//     end over the slice and the fake.
+//   - the Back composition the panel header's Back button
+//     performs (slice selector + trim + facade focus/reopen),
+//     driven end to end over the slice and the fake. (The
+//     button sat in the launcher until 0.7.0 moved it onto
+//     the panel; the composition is unchanged.)
 
 import { afterEach, describe, expect, test } from "bun:test";
 import {
@@ -474,10 +476,10 @@ describe("Close all panels (the facade's closeAllDockedPanels)", () => {
 });
 
 // ------------------------------------------------------------- Back
-// The composition the launcher's Back button performs, driven
-// over the real slice + the fake facade: the binding's history
-// push on adds, the selector's target, the trim, then the
-// facade focus (still open) or reopen (taken away).
+// The composition the panel header's Back button performs,
+// driven over the real slice + the fake facade: the binding's
+// history push on adds, the selector's target, the trim, then
+// the facade focus (still open) or reopen (taken away).
 
 describe("Back", () => {
   test("Single: Back after a switch returns to the prior panel (reopening it, replacing the current)", () => {

@@ -141,3 +141,24 @@ export function filterChartRows(rows: readonly ChartRow[], filterText: string): 
     Object.values(row).some((v) => v != null && String(v).toLowerCase().includes(needle)),
   );
 }
+
+/** The rows of ONE month bucket under a spec — the Dashboard
+ * Template's chart→list group filter (Dec 25, 2026, 0.7.0):
+ * clicking a chart group brings up the list filtered to that
+ * group; here the group is the month segment, and a row
+ * belongs to it when its bucketing month (the spec's date
+ * field, fallback when blank — the same rule
+ * monthlySumSegments buckets by) equals the month key. A
+ * blank month keeps every row. Pure. */
+export function filterRowsByMonth(
+  rows: readonly ChartRow[],
+  spec: MonthlyChartSpec,
+  month: string,
+): ChartRow[] {
+  if (!month) return [...rows];
+  return rows.filter((row) => {
+    let key = monthKeyOf(row[spec.dateField]);
+    if (key === null && spec.fallbackDateField) key = monthKeyOf(row[spec.fallbackDateField]);
+    return key === month;
+  });
+}

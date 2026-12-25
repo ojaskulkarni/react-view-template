@@ -49,13 +49,19 @@
 //      sections above render through the same visibility
 //      filter, and the manifest load below seeds the state
 //      from the host's startup "Shell" configuration until the
-//      user's first toggle. Above the menu sits the Back button
-//      (Dec 25, 2026): it walks the layout slice's navigation
-//      history (panelHistory) to the previous distinct panel —
-//      focusing it when it is still open, reopening it when a
-//      Single-mode switch or a close took it away — and renders
-//      disabled when there is nowhere to go back to. Back is
-//      what makes Single navigable. On a mobile viewport only
+//      user's first toggle. The menu itself is a Bootstrap 5
+//      dropdown (dropup) since PanelHost 0.6.0 (Dec 25, 2026):
+//      Bootstrap's JS owns its open state, mirrored into the
+//      lifted menuOpen the binding's Escape rule reads, and
+//      the launcher's lists (Related / Schema relations / Open
+//      panels) are Bootstrap list groups — the shell's menus
+//      and lists are Bootstrap 5 markup throughout. (A Back
+//      button sat above this menu from 0.4.0 to 0.6.0; 0.7.0
+//      removed it — Back is a panel-level control now, in the
+//      panel header's actions in every mode, per Ojas's
+//      placement rule: "on panel where applicable, not in
+//      layout." The history it walks is unchanged.) On a
+//      mobile viewport only
 //      Tabbed is rendered among the modes: the presentation
 //      there is always tabbed (layoutSlice's
 //      effectiveLayoutMode), so the other items would promise a
@@ -75,7 +81,7 @@
 // a layout action). The launcher itself neither knows nor cares
 // which placement it is in — it is always the navigation.
 
-import { useEffect, useState, type MutableRefObject, type ReactElement } from "react";
+import { useEffect, useRef, useState, type MutableRefObject, type ReactElement } from "react";
 import {
   openViewEntriesFromPanels,
   type PanelEngineFacade,
@@ -88,6 +94,7 @@ import { loadMvcManifest, manifestStatusMessage, mvcManifestShell, mvcManifestSt
 import {
   SHELL_CATEGORIES,
   SHELL_CATEGORY_LABELS,
+  filterOpenEntriesByVisibility,
   filterSectionsByVisibility,
   panelIdsToCloseForHiddenCategory,
   type ShellCategory,
@@ -98,9 +105,7 @@ import {
   dockAllRequested,
   layoutModeChanged,
   layoutReset,
-  panelHistoryNavigated,
   selectActivePanelId,
-  selectBackTarget,
   selectLayoutMode,
   selectPanels,
   selectShellVisibility,
@@ -210,6 +215,14 @@ export function Launcher(props: LauncherProps): ReactElement {
   const viewportMobile = useAppSelector(selectViewportMobile);
   const visibility = useAppSelector(selectShellVisibility);
   const openEntries = openViewEntriesFromPanels(panels, activePanelId);
+  // The open-panels list as SHOWN (Dec 25, 2026, PanelHost
+  // 0.6.0): the visibility filter reaches the LIST too, not
+  // only the sections it offers — a panel restored from a
+  // saved layout can be open while its category is hidden (the
+  // "saved layout wins" rule), and a hidden category's panels
+  // do not appear in the left panel's list view either. Hide
+  // means hide everywhere.
+  const visibleOpenEntries = filterOpenEntriesByVisibility(openEntries, panels, visibility);
   const { menuOpen, onMenuOpenChange } = props;
 
   // The two launcher sections. The dynamic section derives from
@@ -251,6 +264,45 @@ export function Launcher(props: LauncherProps): ReactElement {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [menuOpen, onMenuOpenChange]);
+
+  // The Layout menu is a Bootstrap 5 dropdown (Dec 25, 2026,
+  // PanelHost 0.6.0 — the shell's menus are Bootstrap markup,
+  // per Ojas's direction): Bootstrap's JS bundle (imported in
+  // main.tsx) owns the menu's open state — the toggle carries
+  // data-bs-toggle="dropdown" and data-bs-auto-close="outside",
+  // so a click INSIDE the menu (above all the visibility
+  // checkboxes, flipped several in a row) never closes it,
+  // while an outside click or Escape does. The lifted menuOpen
+  // state stays, because the binding's Escape rule reads it
+  // through App's overlayOpen: Bootstrap's show/hide events are
+  // mirrored into it by the first effect, and an EXTERNAL close
+  // (a pick handler below, the Escape listener above, the
+  // drawer's close in App — all of which only clear menuOpen)
+  // is driven back into the dropdown by the second effect,
+  // which clicks the toggle only while Bootstrap shows it open
+  // (aria-expanded is Bootstrap's own marker — no loop: the
+  // click's hide event sets menuOpen false, already false).
+  const layoutDropdownRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = layoutDropdownRef.current;
+    if (!el) return;
+    const onShow = () => onMenuOpenChange(true);
+    const onHide = () => onMenuOpenChange(false);
+    el.addEventListener("show.bs.dropdown", onShow);
+    el.addEventListener("hide.bs.dropdown", onHide);
+    return () => {
+      el.removeEventListener("show.bs.dropdown", onShow);
+      el.removeEventListener("hide.bs.dropdown", onHide);
+    };
+  }, [onMenuOpenChange]);
+
+  useEffect(() => {
+    if (menuOpen) return;
+    const toggle = layoutDropdownRef.current?.querySelector<HTMLElement>(
+      '[data-bs-toggle="dropdown"]',
+    );
+    if (toggle && toggle.getAttribute("aria-expanded") === "true") toggle.click();
+  }, [menuOpen]);
 
   // The sections as SHOWN (Dec 25, 2026): the user-profile
   // filter shaped `sections`; the shell VISIBILITY filter
@@ -298,25 +350,6 @@ export function Launcher(props: LauncherProps): ReactElement {
   };
   const focus = (panelId: string) => {
     props.engineRef.current?.focusPanel(panelId);
-    props.onNavigate?.();
-  };
-  // Back (Dec 25, 2026): the target comes from the layout
-  // slice's history selector (the previous distinct panel, or
-  // null — the button's disabled state). Taking it trims the
-  // history to the target FIRST (panelHistoryNavigated), then
-  // the facade focuses the target when it is still open or
-  // reopens it from its stored descriptor when it is not — in
-  // single mode the reopen goes through the mode's replace
-  // rule like any open, and the binding's history push for the
-  // add dedupes against the trimmed history, so the target
-  // stays the last entry either way.
-  const backTarget = useAppSelector(selectBackTarget);
-  const goBack = () => {
-    const facade = props.engineRef.current;
-    if (!backTarget || !facade) return;
-    dispatch(panelHistoryNavigated(backTarget.id));
-    if (panels.some((p) => p.id === backTarget.id)) facade.focusPanel(backTarget.id);
-    else facade.openPanel(backTarget);
     props.onNavigate?.();
   };
   // A visibility toggle (Dec 25, 2026 — the layout menu's
@@ -385,217 +418,262 @@ export function Launcher(props: LauncherProps): ReactElement {
         </div>
       )}
 
-      {relatedEntries.length > 0 && (
+      {/* The related blocks and the open-panels list are
+          Bootstrap list groups (Dec 25, 2026, PanelHost 0.6.0 —
+          the shell's menus and lists are Bootstrap 5 markup;
+          shell.css keeps only the block headings). The MVC
+          Related block answers to the MVC visibility toggle
+          like every MVC surface: its entries open MVC masters
+          and create forms, so while MVC is hidden the block
+          does not render (0.6.0 — before this round the block
+          rendered unfiltered). The schema-relations entries
+          were already filtered per entry above. */}
+      {visibility.mvc && relatedEntries.length > 0 && (
         <div className="launcher-related">
           <h3>Related</h3>
-          <ul>
+          <div className="list-group">
             {relatedEntries.map((entry) => (
-              <li key={entry.field}>
-                <button type="button" onClick={() => openDynamic(entry.entity)}>
+              <div key={entry.field} className="list-group-item d-flex gap-2 align-items-stretch py-2 px-2">
+                <button
+                  type="button"
+                  className="btn btn-sm flex-grow-1 text-start d-flex flex-column gap-0"
+                  onClick={() => openDynamic(entry.entity)}
+                >
                   <span>{entry.title}</span>
                   <span className="sub">via {entry.field}</span>
                 </button>
-                <button type="button" className="launcher-related-create" onClick={() => openRelatedCreate(entry.entity)}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary"
+                  onClick={() => openRelatedCreate(entry.entity)}
+                >
                   {entry.label}
                 </button>
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
         </div>
       )}
 
       {schemaRelatedEntries.length > 0 && (
         <div className="launcher-related launcher-schema-related">
           <h3>Schema relations</h3>
-          <ul>
+          <div className="list-group">
             {schemaRelatedEntries.map((entry) => (
-              <li key={`${entry.direction}-${entry.entityKey}-${entry.field}`}>
-                <button type="button" onClick={() => openSchemaRelated(entry.entityKey)}>
-                  <span>{entry.title}</span>
-                  <span className="sub">
-                    {entry.direction === "outgoing" ? "via" : "referenced by"} {entry.field}
-                    {entry.mvcEntity ? "" : " · direct"}
-                  </span>
-                </button>
-              </li>
+              <button
+                key={`${entry.direction}-${entry.entityKey}-${entry.field}`}
+                type="button"
+                className="list-group-item list-group-item-action d-flex flex-column gap-0 py-2"
+                onClick={() => openSchemaRelated(entry.entityKey)}
+              >
+                <span>{entry.title}</span>
+                <span className="sub">
+                  {entry.direction === "outgoing" ? "via" : "referenced by"} {entry.field}
+                  {entry.mvcEntity ? "" : " · direct"}
+                </span>
+              </button>
             ))}
-          </ul>
+          </div>
         </div>
       )}
 
-      {openEntries.length > 0 && (
+      {visibleOpenEntries.length > 0 && (
         <div className="launcher-open">
           <h3>Open panels</h3>
-          <ul>
-            {openEntries.map((e) => (
-              <li key={e.panelId}>
-                <button
-                  type="button"
-                  className={e.active ? "on" : undefined}
-                  onClick={() => focus(e.panelId)}
-                >
-                  <span>{e.title}</span>
-                  {e.detail && <span className="sub">{e.detail}</span>}
-                </button>
-              </li>
+          <div className="list-group">
+            {visibleOpenEntries.map((e) => (
+              <button
+                key={e.panelId}
+                type="button"
+                className={`list-group-item list-group-item-action d-flex flex-column gap-0 py-2${e.active ? " active" : ""}`}
+                onClick={() => focus(e.panelId)}
+              >
+                <span>{e.title}</span>
+                {e.detail && <span className="sub">{e.detail}</span>}
+              </button>
             ))}
-          </ul>
+          </div>
         </div>
       )}
 
       <div className="launcher-layout">
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={!backTarget}
-          title={backTarget ? `Back to ${backTarget.title}` : "No panel to go back to"}
-          onClick={goBack}
-        >
-          ← Back
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-expanded={props.menuOpen}
-          onClick={() => props.onMenuOpenChange(!props.menuOpen)}
-        >
-          Layout ▾
-        </button>
-        {props.menuOpen && (
-          <div className="launcher-menu" role="menu">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                dispatch(dockAllRequested());
-                props.onMenuOpenChange(false);
-                props.onNavigate?.();
-              }}
-            >
-              Dock
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                dispatch(layoutReset());
-                props.onMenuOpenChange(false);
-                props.onNavigate?.();
-              }}
-            >
-              Reset layout
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                props.engineRef.current?.closeAllDockedPanels();
-                props.onMenuOpenChange(false);
-                props.onNavigate?.();
-              }}
-            >
-              Close all panels
-            </button>
-            <div className="launcher-menu-sep" role="separator" />
-            <button
-              type="button"
-              role="menuitem"
-              aria-pressed={layoutMode === "tabbed"}
-              className={layoutMode === "tabbed" ? "on" : undefined}
-              onClick={() => {
-                dispatch(layoutModeChanged("tabbed"));
-                props.onMenuOpenChange(false);
-                props.onNavigate?.();
-              }}
-            >
-              Tabbed layout{layoutMode === "tabbed" ? " ✓" : ""}
-            </button>
-            {!viewportMobile && (
+        {/* The Layout menu (Dec 25, 2026, 0.6.0): a Bootstrap 5
+            DROPUP — the menu sits at the launcher's bottom, so
+            it opens upward. Bootstrap's JS owns the open state
+            (the sync effects above keep the lifted menuOpen in
+            step); data-bs-auto-close="outside" keeps the menu
+            open across the visibility-checkbox flips below.
+            The pick handlers are unchanged from the hand-rolled
+            menu: each closes through onMenuOpenChange(false),
+            which the close effect drives back into Bootstrap. */}
+        <div className="dropdown dropup" ref={layoutDropdownRef}>
+          <button
+            type="button"
+            className="btn btn-sm dropdown-toggle w-100"
+            data-bs-toggle="dropdown"
+            data-bs-auto-close="outside"
+          >
+            Layout
+          </button>
+          <ul className="dropdown-menu w-100" role="menu">
+            <li>
               <button
                 type="button"
+                className="dropdown-item"
                 role="menuitem"
-                aria-pressed={layoutMode === "docked"}
-                className={layoutMode === "docked" ? "on" : undefined}
                 onClick={() => {
-                  dispatch(layoutModeChanged("docked"));
+                  dispatch(dockAllRequested());
                   props.onMenuOpenChange(false);
                   props.onNavigate?.();
                 }}
               >
-                Docked layout{layoutMode === "docked" ? " ✓" : ""}
+                Dock
               </button>
-            )}
-            {!viewportMobile && (
+            </li>
+            <li>
               <button
                 type="button"
+                className="dropdown-item"
                 role="menuitem"
-                aria-pressed={layoutMode === "stacked"}
-                className={layoutMode === "stacked" ? "on" : undefined}
                 onClick={() => {
-                  dispatch(layoutModeChanged("stacked"));
+                  dispatch(layoutReset());
                   props.onMenuOpenChange(false);
                   props.onNavigate?.();
                 }}
               >
-                Stacked layout{layoutMode === "stacked" ? " ✓" : ""}
+                Reset layout
               </button>
-            )}
-            {!viewportMobile && (
+            </li>
+            <li>
               <button
                 type="button"
+                className="dropdown-item"
                 role="menuitem"
-                aria-pressed={layoutMode === "overlay"}
-                className={layoutMode === "overlay" ? "on" : undefined}
                 onClick={() => {
-                  dispatch(layoutModeChanged("overlay"));
+                  props.engineRef.current?.closeAllDockedPanels();
                   props.onMenuOpenChange(false);
                   props.onNavigate?.();
                 }}
               >
-                Overlay layout{layoutMode === "overlay" ? " ✓" : ""}
+                Close all panels
               </button>
-            )}
-            {!viewportMobile && (
+            </li>
+            <li>
+              <hr className="dropdown-divider" />
+            </li>
+            <li>
               <button
                 type="button"
+                className={`dropdown-item${layoutMode === "tabbed" ? " active" : ""}`}
                 role="menuitem"
-                aria-pressed={layoutMode === "single"}
-                className={layoutMode === "single" ? "on" : undefined}
+                aria-pressed={layoutMode === "tabbed"}
                 onClick={() => {
-                  dispatch(layoutModeChanged("single"));
+                  dispatch(layoutModeChanged("tabbed"));
                   props.onMenuOpenChange(false);
                   props.onNavigate?.();
                 }}
               >
-                Single layout{layoutMode === "single" ? " ✓" : ""}
+                Tabbed layout{layoutMode === "tabbed" ? " ✓" : ""}
               </button>
+            </li>
+            {!viewportMobile && (
+              <li>
+                <button
+                  type="button"
+                  className={`dropdown-item${layoutMode === "docked" ? " active" : ""}`}
+                  role="menuitem"
+                  aria-pressed={layoutMode === "docked"}
+                  onClick={() => {
+                    dispatch(layoutModeChanged("docked"));
+                    props.onMenuOpenChange(false);
+                    props.onNavigate?.();
+                  }}
+                >
+                  Docked layout{layoutMode === "docked" ? " ✓" : ""}
+                </button>
+              </li>
             )}
-            <div className="launcher-menu-sep" role="separator" />
+            {!viewportMobile && (
+              <li>
+                <button
+                  type="button"
+                  className={`dropdown-item${layoutMode === "stacked" ? " active" : ""}`}
+                  role="menuitem"
+                  aria-pressed={layoutMode === "stacked"}
+                  onClick={() => {
+                    dispatch(layoutModeChanged("stacked"));
+                    props.onMenuOpenChange(false);
+                    props.onNavigate?.();
+                  }}
+                >
+                  Stacked layout{layoutMode === "stacked" ? " ✓" : ""}
+                </button>
+              </li>
+            )}
+            {!viewportMobile && (
+              <li>
+                <button
+                  type="button"
+                  className={`dropdown-item${layoutMode === "overlay" ? " active" : ""}`}
+                  role="menuitem"
+                  aria-pressed={layoutMode === "overlay"}
+                  onClick={() => {
+                    dispatch(layoutModeChanged("overlay"));
+                    props.onMenuOpenChange(false);
+                    props.onNavigate?.();
+                  }}
+                >
+                  Overlay layout{layoutMode === "overlay" ? " ✓" : ""}
+                </button>
+              </li>
+            )}
+            {!viewportMobile && (
+              <li>
+                <button
+                  type="button"
+                  className={`dropdown-item${layoutMode === "single" ? " active" : ""}`}
+                  role="menuitem"
+                  aria-pressed={layoutMode === "single"}
+                  onClick={() => {
+                    dispatch(layoutModeChanged("single"));
+                    props.onMenuOpenChange(false);
+                    props.onNavigate?.();
+                  }}
+                >
+                  Single layout{layoutMode === "single" ? " ✓" : ""}
+                </button>
+              </li>
+            )}
+            <li>
+              <hr className="dropdown-divider" />
+            </li>
             {/* The visibility checkboxes (Dec 25, 2026): one per
                 shell surface — Ask, predefined, MVC, direct
                 entity, charts. Unlike every other item here, a
                 checkbox does NOT close the menu and is NOT a
                 navigation pick: toggling several categories in
-                a row is the normal use, and the layout must
-                not flicker while it happens (toggleCategory —
-                no envelope or arrangement change rides along;
-                a hide's closes go through the facade's normal
-                close path). */}
+                a row is the normal use (the dropdown's
+                auto-close="outside" is what keeps it open), and
+                the layout must not flicker while it happens
+                (toggleCategory — no envelope or arrangement
+                change rides along; a hide's closes go through
+                the facade's normal close path). */}
             {SHELL_CATEGORIES.map((category) => (
-              <button
-                key={category}
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={visibility[category]}
-                className={visibility[category] ? "on" : undefined}
-                onClick={() => toggleCategory(category)}
-              >
-                Show: {SHELL_CATEGORY_LABELS[category]}
-                {visibility[category] ? " ✓" : ""}
-              </button>
+              <li key={category}>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  role="menuitemcheckbox"
+                  aria-checked={visibility[category]}
+                  onClick={() => toggleCategory(category)}
+                >
+                  Show: {SHELL_CATEGORY_LABELS[category]}
+                  {visibility[category] ? " ✓" : ""}
+                </button>
+              </li>
             ))}
-          </div>
-        )}
+          </ul>
+        </div>
       </div>
 
     </aside>

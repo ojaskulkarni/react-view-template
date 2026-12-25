@@ -22,6 +22,21 @@
 //     (charts.ts + chart-view.tsx — the Dashboard pattern:
 //     groupedCounts statistics, list↔chart toggle, per-panel
 //     chart type), bar/line/point/pie over a chosen field;
+//   - carries the toolbar QUERY option (Dec 25, 2026, 0.7.0 —
+//     the Dashboard Template's query builder integrated as the
+//     standard: query-conditions.ts + QueryConditionsEditor):
+//     a text filter plus conditions over the entity's declared
+//     fields; the list and the chart both render from the
+//     filtered rows. Panels opened from related-record buttons
+//     are this same body, so they carry it too;
+//   - SAVES ITS SETTINGS with the panel (panel-settings.ts,
+//     the layout slice): the text filter, the query
+//     conditions, the List/Chart view, the chart type, and
+//     the chart group field persist with the layout and are
+//     restored on reopen and on reload — the Dashboard
+//     Template's saved-spec behavior. The form's values and
+//     the query editor's open state are NOT settings and stay
+//     body-local;
 //   - shows the entity's related entities (related-entities.ts)
 //     as openers, and a row's "Detail" opens the row as the
 //     master of its incoming-related entities where the schema
@@ -41,6 +56,9 @@ import { enqueuePanelRefresh } from "../panels/refresh-queue";
 import { subscribeSchemaChanged } from "../panels/panel-events";
 import { handleMvcUnauthorized, mvcBaseUrl } from "../panels/mvc-core";
 import { libraryLog } from "../store/log";
+import { useAppDispatch, useAppSelector } from "../store/store";
+import { panelSettingsChanged, selectPanelSettings } from "../store/layoutSlice";
+import { panelSettingsView, type PanelSettings } from "./panel-settings";
 import { entityByKey, getEntitySchema, masterKeyOf } from "./entity-schema";
 import { getEntityMapping, isDateType, isNumericType } from "./entity-mapping";
 import {
@@ -53,6 +71,8 @@ import {
 import { relatedEntityEntries } from "./related-entities";
 import { openSchemaEntity } from "./schema-openers";
 import { groupedCounts, pointSeries, resolveChartType, CHART_TYPES, type ChartType } from "./charts";
+import { QueryConditionsEditor } from "./QueryConditionsEditor";
+import { applyPanelQuery, type QueryCondition } from "./query-conditions";
 import { ChartView } from "./chart-view";
 import { ExportMenu } from "../panels/ExportMenu";
 import {
@@ -87,9 +107,37 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [view, setView] = useState<"list" | "chart">("list");
-  const [chartTypeChoice, setChartTypeChoice] = useState<ChartType>("bar");
-  const [chartField, setChartField] = useState<string>("");
+  // The QUERY OPTION (Dec 25, 2026, 0.7.0): the Dashboard
+  // Template's toolbar query, integrated as the standard
+  // (query-conditions.ts + QueryConditionsEditor) — a text
+  // filter over any field plus query-builder conditions over
+  // the entity's declared fields, AND-combined. The list AND
+  // the chart render from the filtered rows (the dashboard's
+  // rule: the chart carries statistics over the same results
+  // the list shows). Panels opened from related-record
+  // buttons are this same body (schema-openers), so the
+  // related panels carry the query option with it.
+  // The settings — text filter, conditions, view, chart
+  // type, chart group field — are SAVED WITH THE PANEL (the
+  // layout slice's panelSettings, keyed by this descriptor's
+  // id; panel-settings.ts): every change dispatches, and a
+  // reopen or a reload restores them. The landing view is
+  // the list (panelSettingsView over the saved view), as it
+  // always has been. Only the query editor's open state is
+  // body-local.
+  const dispatch = useAppDispatch();
+  const settings = useAppSelector((s) => selectPanelSettings(s, props.descriptor.id));
+  const patchSettings = useCallback(
+    (patch: Partial<PanelSettings>) =>
+      dispatch(panelSettingsChanged({ panelId: props.descriptor.id, patch })),
+    [dispatch, props.descriptor.id],
+  );
+  const view = panelSettingsView(settings, "list");
+  const chartTypeChoice = settings.chartType;
+  const chartField = settings.chartField;
+  const filterText = settings.filterText;
+  const conditions: QueryCondition[] = settings.conditions;
+  const [queryOpen, setQueryOpen] = useState(false);
 
   const fieldSet = useMemo(
     () => (entity ? directFieldSet(doc, entity, master, mapping) : null),
@@ -220,12 +268,16 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
   }
 
   const related = relatedEntityEntries(doc, entity.key);
+  const filteredRows = useMemo(
+    () => applyPanelQuery(rows, filterText, conditions),
+    [rows, filterText, conditions],
+  );
   const groupField =
     chartField || fieldSet.fields.find((f) => f.type === "text" && !f.isKey)?.name || keyField;
-  const segments = groupedCounts(rows.map((r) => (r[groupField] == null ? null : String(r[groupField]))));
+  const segments = groupedCounts(filteredRows.map((r) => (r[groupField] == null ? null : String(r[groupField]))));
   const numericFields = fieldSet.fields.filter((f) => isNumericType(f.type));
   const points =
-    numericFields.length >= 2 ? pointSeries(rows, numericFields[0]!.name, numericFields[1]!.name) : [];
+    numericFields.length >= 2 ? pointSeries(filteredRows, numericFields[0]!.name, numericFields[1]!.name) : [];
   const available: ChartType[] = [
     "bar",
     "pie",
@@ -320,17 +372,36 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
             <button
               type="button"
               className={view === "list" ? "btn btn-sm btn-primary" : "btn btn-sm btn-outline-secondary"}
-              onClick={() => setView("list")}
+              onClick={() => patchSettings({ view: "list" })}
             >
               List
             </button>
             <button
               type="button"
               className={view === "chart" ? "btn btn-sm btn-primary" : "btn btn-sm btn-outline-secondary"}
-              onClick={() => setView("chart")}
+              onClick={() => patchSettings({ view: "chart" })}
             >
               Chart
             </button>
+            <input
+              type="text"
+              className="form-control form-control-sm w-auto"
+              aria-label={`Filter ${entity.title} rows`}
+              placeholder="Filter rows…"
+              value={filterText}
+              onChange={(e) => patchSettings({ filterText: e.target.value })}
+            />
+            <QueryConditionsEditor
+              idPrefix={props.panelId}
+              fields={fieldSet.fields.map((f) => f.name)}
+              conditions={conditions}
+              onChange={(next) => patchSettings({ conditions: next })}
+              open={queryOpen}
+              onOpenChange={setQueryOpen}
+            />
+            <span className="sub">
+              {filteredRows.length} of {rows.length} rows
+            </span>
             {/* The subtle download icon (Dec 24, 2026): list
                 view exports the entity's full set; chart view
                 exports the chart REPORT (chart + summary +
@@ -340,7 +411,7 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
               tooltip={view === "chart" ? "Download chart report" : "Download data"}
               onExport={async (format: ExportFormat) => {
                 const columns = fieldSet.fields.map((f) => f.name);
-                const tableRows = rows.map((r) => columns.map((c) => r[c] ?? null));
+                const tableRows = filteredRows.map((r) => columns.map((c) => r[c] ?? null));
                 if (view === "chart") {
                   await downloadChartExport(
                     `${entity.title} by ${groupField}`,
@@ -367,7 +438,7 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
                   className="form-select form-select-sm w-auto"
                   aria-label="Chart type"
                   value={chartType}
-                  onChange={(e) => setChartTypeChoice(e.target.value as ChartType)}
+                  onChange={(e) => patchSettings({ chartType: e.target.value })}
                 >
                   {CHART_TYPES.filter((t) => available.includes(t)).map((t) => (
                     <option key={t} value={t}>
@@ -380,7 +451,7 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
                     className="form-select form-select-sm w-auto"
                     aria-label="Group field"
                     value={groupField}
-                    onChange={(e) => setChartField(e.target.value)}
+                    onChange={(e) => patchSettings({ chartField: e.target.value })}
                   >
                     {fieldSet.fields.map((f) => (
                       <option key={f.name} value={f.name}>
@@ -401,6 +472,8 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
             />
           ) : rows.length === 0 ? (
             <p className="sub">No rows yet.</p>
+          ) : filteredRows.length === 0 ? (
+            <p className="sub">No records match this query.</p>
           ) : (
             <table className="table table-sm table-striped align-middle">
               <thead>
@@ -412,7 +485,7 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row, i) => (
+                {filteredRows.map((row, i) => (
                   <tr key={String(row[keyField] ?? i)}>
                     {fieldSet.fields.map((f) => (
                       <td key={f.name}>{row[f.name] == null ? "—" : String(row[f.name])}</td>

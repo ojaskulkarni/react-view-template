@@ -37,6 +37,19 @@
 // When the last open panel closes, the placement flips back and
 // the column returns (an open drawer is forgotten with it).
 //
+// Single-mode split (Dec 25, 2026, PanelHost 0.6.0): in the
+// SINGLE layout mode the placement is the column ALWAYS
+// (layoutSlice's launcherPlacementInMode, read through
+// selectLauncherPlacementInMode): the launcher list is the
+// master half of a master-detail split and the one open panel
+// renders to its right in the surface the flex row already
+// gives it — no new frame code, the column simply stops
+// stepping aside. On a mobile viewport the effective mode is
+// tabbed, so the split never presents there: the count rule
+// above stands and the launcher opens as the overlay drawer,
+// the standard responsive pattern (Material / Fluent do the
+// same: permanent drawer on desktop, overlay on mobile).
+//
 // Mobile shell (Dec 23, 2026): at or under MOBILE_BREAKPOINT_PX
 // the presentation mode is tabbed, never the saved docked mode.
 // This component owns the measurement: a matchMedia listener
@@ -91,7 +104,7 @@ import { askSurfaceMode, type AskSurfaceMode } from "./agent/ask-core";
 import { identityLabel, isContact, issueServerToken } from "./auth/claims";
 import { loadCurrentUserProfile } from "./panels/user-profile";
 import { selectClaims, signedIn } from "./store/authSlice";
-import { MOBILE_BREAKPOINT_PX, selectLauncherPlacement, selectPanels, selectShellVisibility } from "./store/layoutSlice";
+import { MOBILE_BREAKPOINT_PX, selectLauncherPlacementInMode, selectPanels, selectShellVisibility } from "./store/layoutSlice";
 import {
   launcherDrawerChanged,
   launcherDrawerMoved,
@@ -110,7 +123,14 @@ export default function App(): ReactElement {
   const engineRef = useRef<PanelEngineFacade | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const claims = useAppSelector(selectClaims);
-  const placement = useAppSelector(selectLauncherPlacement);
+  // The placement the frame renders (Dec 25, 2026, 0.6.0):
+  // the mode-aware rule — in SINGLE mode the launcher stays
+  // the left column beside the one open panel (the
+  // master-detail split); every other presentation follows the
+  // open-panel count, and on a mobile viewport the effective
+  // mode is tabbed, so single's split never applies there and
+  // the drawer rule stands.
+  const placement = useAppSelector(selectLauncherPlacementInMode);
   // The floating Ask button (Dec 24, 2026): shown while the Ask
   // panel is closed (the Dashboard Template's pairing — the
   // button and the panel take turns), and never when the host's

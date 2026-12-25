@@ -3,6 +3,14 @@
 // a small download icon in the panel toolbar with a tooltip,
 // never a large button. Clicking opens a compact format list
 // (Excel / Word / PDF as applicable for the surface).
+//
+// The list is a Bootstrap 5 dropdown (Dec 25, 2026, PanelHost
+// 0.6.0 — the shell's menus are Bootstrap markup): Bootstrap's
+// JS bundle (main.tsx) owns the open state through
+// data-bs-toggle="dropdown" — outside click and Escape close
+// it, and a format pick closes it as part of Bootstrap's
+// default auto-close. This component keeps only the busy
+// state (an export in flight disables the toggle).
 
 import { useState, type ReactElement } from "react";
 import type { ExportFormat } from "./export-client";
@@ -19,12 +27,10 @@ export function ExportMenu(props: {
   onExport: (format: ExportFormat) => Promise<void>;
   tooltip?: string;
 }): ReactElement {
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const tooltip = props.tooltip ?? "Download";
 
   async function choose(format: ExportFormat) {
-    setOpen(false);
     setBusy(true);
     try {
       await props.onExport(format);
@@ -36,16 +42,15 @@ export function ExportMenu(props: {
   }
 
   return (
-    <span className="export-menu">
+    <span className="export-menu dropdown">
       <button
         type="button"
         className="export-icon-btn"
         title={tooltip}
         aria-label={tooltip}
         aria-haspopup="menu"
-        aria-expanded={open}
+        data-bs-toggle="dropdown"
         disabled={busy}
-        onClick={() => setOpen((v) => !v)}
       >
         <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
           <path
@@ -58,21 +63,19 @@ export function ExportMenu(props: {
           />
         </svg>
       </button>
-      {open && (
-        <span className="export-menu-list" role="menu">
-          {props.formats.map((format) => (
-            <button
-              key={format}
-              type="button"
-              role="menuitem"
-              className="export-menu-item"
-              onClick={() => void choose(format)}
-            >
-              {FORMAT_LABELS[format]}
-            </button>
-          ))}
-        </span>
-      )}
+      <span className="dropdown-menu dropdown-menu-end" role="menu">
+        {props.formats.map((format) => (
+          <button
+            key={format}
+            type="button"
+            role="menuitem"
+            className="dropdown-item"
+            onClick={() => void choose(format)}
+          >
+            {FORMAT_LABELS[format]}
+          </button>
+        ))}
+      </span>
     </span>
   );
 }

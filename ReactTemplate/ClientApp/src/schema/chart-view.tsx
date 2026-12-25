@@ -277,6 +277,14 @@ export function ChartView(props: {
   segments?: readonly ChartSegment[];
   points?: readonly ChartPoint[];
   title?: string;
+  /** The Dashboard Template's chart→list link (Dec 25, 2026,
+   * 0.7.0): when the caller supplies it, the legend's segment
+   * rows render as BUTTONS — clicking one asks the caller to
+   * show that group's records (the chart panel switches to
+   * its list, filtered to the group). Absent, the legend is
+   * the plain list it has always been — every other consumer
+   * renders unchanged. */
+  onSegmentSelect?: (label: string) => void;
 }): ReactElement {
   const segments = props.segments ?? [];
   const points = props.points ?? [];
@@ -302,11 +310,24 @@ export function ChartView(props: {
       </svg>
       {segments.length > 0 && (
         <ul className="chart-legend sub" style={{ fontSize: 12 }}>
-          {segments.map((segment, i) => (
-            <li key={segment.label}>
-              <span aria-hidden="true" style={{ color: colorAt(i) }}>■</span> {segment.label}: {segment.value}
-            </li>
-          ))}
+          {segments.map((segment, i) =>
+            props.onSegmentSelect ? (
+              <li key={segment.label}>
+                <button
+                  type="button"
+                  className="link-btn"
+                  aria-label={`Show the ${segment.label} records in the list`}
+                  onClick={() => props.onSegmentSelect!(segment.label)}
+                >
+                  <span aria-hidden="true" style={{ color: colorAt(i) }}>■</span> {segment.label}: {segment.value}
+                </button>
+              </li>
+            ) : (
+              <li key={segment.label}>
+                <span aria-hidden="true" style={{ color: colorAt(i) }}>■</span> {segment.label}: {segment.value}
+              </li>
+            ),
+          )}
         </ul>
       )}
     </div>

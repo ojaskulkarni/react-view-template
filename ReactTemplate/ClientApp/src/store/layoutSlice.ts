@@ -31,6 +31,12 @@ import {
   type ShellCategory,
   type ShellVisibility,
 } from "../panels/shell-visibility";
+import {
+  DEFAULT_PANEL_SETTINGS,
+  mergePanelSettings,
+  sanitizePanelSettings,
+  type PanelSettings,
+} from "../schema/panel-settings";
 
 /** Every panel the launcher's CERTIFIED section can open — the
  * template's built-in panels. Panel identity is the descriptor
@@ -138,11 +144,33 @@ export function effectiveLayoutMode(savedMode: LayoutMode, viewportMobile: boole
  * fresh launch starts in "toggle" — the launcher is one tap
  * away, not on screen. Derived, never stored: the envelope's
  * panel list is the only fact, read through
- * selectLauncherPlacement. */
+ * selectLauncherPlacement. The one exception is SINGLE mode
+ * (Dec 25, 2026, 0.6.0): there the launcher is the master half
+ * of a master-detail split and stays the column beside the one
+ * open panel — launcherPlacementInMode carries that rule, and
+ * the shell frame reads selectLauncherPlacementInMode. */
 export type LauncherPlacement = "column" | "toggle";
 
 export function launcherPlacement(openPanelCount: number): LauncherPlacement {
   return openPanelCount > 0 ? "toggle" : "column";
+}
+
+/** The placement the SHELL FRAME renders (Dec 25, 2026,
+ * PanelHost 0.6.0): the count rule above, with the SINGLE
+ * mode's master-detail exception. In single mode the launcher
+ * is the master half of a master-detail split — the panel list
+ * stays on screen as the left column and the one open panel
+ * renders to its right — so the placement is the column
+ * however many panels are open (in single, at most one docked
+ * panel plus floating ones). The mode this rule takes is the
+ * EFFECTIVE mode: on a mobile viewport the presentation is
+ * tabbed (effectiveLayoutMode), never single, so a narrow
+ * screen keeps the count rule — the launcher steps aside
+ * behind the toggle and opens as the overlay drawer, and the
+ * open panel keeps the full width. Every other mode follows
+ * the count rule exactly as before. Pure. */
+export function launcherPlacementInMode(openPanelCount: number, mode: LayoutMode): LauncherPlacement {
+  return mode === "single" ? "column" : launcherPlacement(openPanelCount);
 }
 
 /** The Entries list descriptor for the startup config: the
@@ -218,8 +246,10 @@ export interface LayoutState {
   parkedPanels: ViewPanelDescriptor[] | null;
   /** The navigation history (Dec 25, 2026): the docked panels
    * the user has OPENED, most recent last, as descriptors —
-   * the launcher's Back button walks it (the engine's history
-   * helpers carry the rules). The binding records an entry on
+   * the panel header's Back button walks it (the engine's
+   * history helpers carry the rules; the button sat in the
+   * launcher until 0.7.0 moved it onto the panel). The
+   * binding records an entry on
    * every docked ADD (panelHistoryPushed); a focus of an
    * already-open panel is not an opening and is not recorded.
    * Descriptors, not ids: a Back target is usually a panel
@@ -245,6 +275,22 @@ export interface LayoutState {
    * it" rule the envelope follows against STARTUP_CONFIG.
    * Persisted with the layout. */
   visibilityUserSet: boolean;
+  /** The schema panels' SAVED SETTINGS (Dec 25, 2026,
+   * PanelHost 0.7.0 — schema/panel-settings.ts carries the
+   * shape and the rules): each panel's toolbar query (text
+   * filter + query-builder conditions), its List/Chart view,
+   * and its chart settings, keyed by the panel DESCRIPTOR's
+   * id — the Dashboard Template's "the query spec is saved
+   * with the panel" behavior, in this slice because this
+   * slice is what redux-persist persists: the settings ride
+   * the same save/restore path as the arrangement itself and
+   * are restored when a panel reopens or the app reloads.
+   * Entries are written whole (sanitized at the reducer) by
+   * panelSettingsChanged; a panel with no entry reads as the
+   * defaults. Like the visibility state this lives BESIDE the
+   * envelope: a settings write never re-serializes the
+   * arrangement. */
+  panelSettings: Record<string, PanelSettings>;
 }
 
 const initialState: LayoutState = {
@@ -256,6 +302,7 @@ const initialState: LayoutState = {
   panelHistory: [],
   visibility: { ...SHELL_VISIBILITY_ALL },
   visibilityUserSet: false,
+  panelSettings: {},
 };
 
 const layoutSlice = createSlice({
@@ -284,6 +331,12 @@ const layoutSlice = createSlice({
       state.layoutMode = STARTUP_CONFIG.layoutMode;
       state.parkedPanels = null;
       state.panelHistory = [];
+      // The panels' saved settings clear with the arrangement:
+      // a reset is a fresh start, and the startup panels come
+      // back with their default toolbars (Dec 25, 2026). The
+      // visibility state below is the deliberate exception,
+      // not this one.
+      state.panelSettings = {};
       state.arrangementRequest = {
         id: (state.arrangementRequest?.id ?? 0) + 1,
         mode: "startup",
@@ -357,10 +410,11 @@ const layoutSlice = createSlice({
     panelHistoryPushed(state, action: PayloadAction<ViewPanelDescriptor>) {
       state.panelHistory = pushPanelHistory(state.panelHistory, action.payload);
     },
-    /** Back was taken to this panel (the launcher dispatches
-     * this BEFORE it focuses/reopens the target): the history
-     * trims to the target, so the next Back walks one step
-     * further back instead of toggling between two panels. */
+    /** Back was taken to this panel (the panel header's Back
+     * dispatches this BEFORE it focuses/reopens the target):
+     * the history trims to the target, so the next Back walks
+     * one step further back instead of toggling between two
+     * panels. */
     panelHistoryNavigated(state, action: PayloadAction<string>) {
       state.panelHistory = panelHistoryAfterBack(state.panelHistory, action.payload);
     },
@@ -377,6 +431,28 @@ const layoutSlice = createSlice({
     shellVisibilitySeeded(state, action: PayloadAction<ShellVisibility>) {
       if (state.visibilityUserSet) return;
       state.visibility = { ...action.payload };
+    },
+    /** A schema panel's toolbar/view settings changed (the
+     * bodies dispatch this on every query, filter, view, or
+     * chart change): merge the patch over the panel's saved
+     * entry — or over the defaults when it has none — and
+     * store the sanitized whole (schema/panel-settings.ts).
+     * Touches nothing but the one entry: no envelope change,
+     * no arrangement request — saving settings can never
+     * flicker the layout. */
+    panelSettingsChanged(
+      state,
+      action: PayloadAction<{ panelId: string; patch: Partial<PanelSettings> }>,
+    ) {
+      const current = state.panelSettings?.[action.payload.panelId]
+        ? sanitizePanelSettings(state.panelSettings[action.payload.panelId])
+        : { ...DEFAULT_PANEL_SETTINGS, conditions: [] };
+      // Object.assign over a possibly-absent map (a state that
+      // predates the field) instead of a spread of it.
+      const next: Record<string, PanelSettings> = {};
+      Object.assign(next, state.panelSettings);
+      next[action.payload.panelId] = mergePanelSettings(current, action.payload.patch);
+      state.panelSettings = next;
     },
     /** A runtime visibility toggle (the layout menu's
      * checkboxes): set one category's flag and mark the state
@@ -411,6 +487,7 @@ export const {
   panelHistoryNavigated,
   shellVisibilitySeeded,
   shellVisibilityChanged,
+  panelSettingsChanged,
 } = layoutSlice.actions;
 export default layoutSlice.reducer;
 
@@ -461,6 +538,20 @@ export const selectShellCategoryVisible = (
   state: LayoutRootState,
   category: ShellCategory,
 ): boolean => state.layout.visibility?.[category] ?? true;
+/** One panel's saved settings (Dec 25, 2026): the stored
+ * entry, sanitized, or the defaults when the panel has never
+ * saved any. Defensive like the visibility selectors: a
+ * persisted state that predates the field (or a hand-built
+ * test state) reads as the defaults rather than throwing —
+ * and store.ts' autoMergeLevel2 reconciler fills the field
+ * from the initial state on rehydrate besides. */
+export const selectPanelSettings = (
+  state: LayoutRootState,
+  panelId: string,
+): PanelSettings => {
+  const raw = state.layout.panelSettings?.[panelId];
+  return raw ? sanitizePanelSettings(raw) : { ...DEFAULT_PANEL_SETTINGS, conditions: [] };
+};
 
 /** Cross-slice root shape for the effective-mode selector: the
  * saved mode from this slice, the viewport fact from the ui
@@ -478,3 +569,17 @@ interface EffectiveLayoutRootState {
  * exactly what its Tabbed/Docked items set. */
 export const selectEffectiveLayoutMode = (state: EffectiveLayoutRootState): LayoutMode =>
   effectiveLayoutMode(state.layout.layoutMode, state.ui.viewportMobile);
+
+/** The launcher placement the shell frame renders
+ * (launcherPlacementInMode over the open-panel count and the
+ * EFFECTIVE mode): the single-mode master-detail split keeps
+ * the launcher as the column beside the one open panel on
+ * desktop widths; on a mobile viewport the effective mode is
+ * tabbed, so the count rule — and with it the overlay drawer —
+ * stands. App.tsx renders from this selector; the count-only
+ * selectLauncherPlacement above remains for its own readers. */
+export const selectLauncherPlacementInMode = (state: EffectiveLayoutRootState): LauncherPlacement =>
+  launcherPlacementInMode(
+    state.layout.envelope.panels.length,
+    effectiveLayoutMode(state.layout.layoutMode, state.ui.viewportMobile),
+  );

@@ -188,6 +188,31 @@ export function filterSectionsByVisibility(
   };
 }
 
+/** The launcher's OPEN-PANELS list under a visibility state
+ * (Dec 25, 2026, PanelHost 0.6.0): the entries whose panel's
+ * category is shown. The sections filter above covers what the
+ * launcher OFFERS; this covers what it LISTS as open — a panel
+ * can be open while its category is hidden when a saved layout
+ * restored it (the "saved layout wins" rule), and a hidden
+ * category's panels must not appear in the left list either
+ * (hide means hide everywhere). Entries are the engine's
+ * open-view entries (panelId + display fields); the descriptor
+ * list classifies them. An entry whose descriptor is missing
+ * cannot be classified and is KEPT — the lenient rule this
+ * module applies everywhere (an unclassifiable entry is not
+ * evidence of a hidden category). Pure; inputs never mutated. */
+export function filterOpenEntriesByVisibility<T extends { panelId: string }>(
+  entries: readonly T[],
+  panels: readonly Pick<ViewPanelDescriptor, "id" | "panelId">[],
+  visibility: ShellVisibility,
+): T[] {
+  const byId = new Map(panels.map((p) => [p.id, p]));
+  return entries.filter((entry) => {
+    const descriptor = byId.get(entry.panelId);
+    return descriptor ? panelShownInShell(descriptor, visibility) : true;
+  });
+}
+
 /** The hide rule's close set: the ids of the OPEN panels that
  * belong to `category`, in open order — the Launcher's toggle
  * handler closes each through the facade's one close path

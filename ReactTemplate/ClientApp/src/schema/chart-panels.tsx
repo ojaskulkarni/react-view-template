@@ -29,6 +29,25 @@
 // Template's grouped-statistics pattern without its Recharts
 // dependency (the standing no-new-dependencies rule).
 //
+// EXTENDED Dec 25, 2026 (0.7.0 — the Dashboard Template's
+// query option, integrated as the standard): the toolbar
+// gains the QUERY option (QueryConditionsEditor over
+// query-conditions.ts — the dashboard query builder's
+// conditions over the entity's declared fields, AND-combined
+// with the text filter) and the dashboard's list↔chart
+// relationship: a List/Chart toggle (the panel opens on the
+// chart, as it always has), the rows as a table in List view,
+// and the chart's legend groups as buttons — clicking a month
+// brings up the list filtered to that group ("show all"
+// clears it). Segments and the export's rows derive from the
+// query-filtered set, so chart, list, and report can never
+// disagree. And the panel's SETTINGS SAVE with the panel
+// (panel-settings.ts, the layout slice): the text filter, the
+// query conditions, the view, the chart type, and the group
+// lens persist with the layout and are restored on reopen and
+// on reload — the dashboard's saved-spec behavior. Only the
+// query editor's open state stays body-local.
+//
 // NEW file (Dec 24, 2026).
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
@@ -40,10 +59,25 @@ import { enqueuePanelRefresh } from "../panels/refresh-queue";
 import { subscribeSchemaChanged } from "../panels/panel-events";
 import { handleMvcUnauthorized, mvcBaseUrl } from "../panels/mvc-core";
 import { libraryLog } from "../store/log";
+import { useAppDispatch, useAppSelector } from "../store/store";
+import { panelSettingsChanged, selectPanelSettings } from "../store/layoutSlice";
+import { panelSettingsView, type PanelSettings } from "./panel-settings";
 import { entityByKey, getEntitySchema } from "./entity-schema";
 import { buildDataRequest } from "./direct-entity-core";
-import { CHART_PANEL_SPECS, filterChartRows, monthlySumSegments, type ChartRow } from "./chart-panels-core";
-import { CHART_TYPES, resolveChartType, type ChartType } from "./charts";
+import {
+  CHART_PANEL_SPECS,
+  filterChartRows,
+  filterRowsByMonth,
+  monthlySumSegments,
+  type ChartRow,
+} from "./chart-panels-core";
+import { QueryConditionsEditor } from "./QueryConditionsEditor";
+import {
+  applyQueryConditions,
+  queryConditionsApplied,
+  type QueryCondition,
+} from "./query-conditions";
+import { CHART_TYPES, resolveChartType } from "./charts";
 import { ChartView } from "./chart-view";
 import { relatedEntityEntries } from "./related-entities";
 import { openSchemaEntity } from "./schema-openers";
@@ -59,8 +93,34 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
   const [rows, setRows] = useState<ChartRow[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
-  const [chartTypeChoice, setChartTypeChoice] = useState<ChartType>("bar");
-  const [filterText, setFilterText] = useState("");
+  // The QUERY OPTION (Dec 25, 2026, 0.7.0): the Dashboard
+  // Template's query-builder conditions over the entity's
+  // declared fields (query-conditions.ts — the ported
+  // standard), plus its list↔chart relationship: the panel
+  // gains the List view the dashboard's query panels carry
+  // beside the chart, and clicking a chart group (a month in
+  // the legend) brings up the list filtered to that group.
+  // The settings themselves — text filter, conditions, view,
+  // chart type, group lens — are SAVED WITH THE PANEL (the
+  // layout slice's panelSettings, keyed by this descriptor's
+  // id; panel-settings.ts): every change dispatches, and a
+  // reopen or a reload restores them. The landing view is the
+  // chart (panelSettingsView over the saved view), as it
+  // always has been. Only the query editor's open state is
+  // body-local — a builder dialog's openness is not a setting.
+  const dispatch = useAppDispatch();
+  const settings = useAppSelector((s) => selectPanelSettings(s, props.descriptor.id));
+  const patchSettings = useCallback(
+    (patch: Partial<PanelSettings>) =>
+      dispatch(panelSettingsChanged({ panelId: props.descriptor.id, patch })),
+    [dispatch, props.descriptor.id],
+  );
+  const chartTypeChoice = settings.chartType;
+  const filterText = settings.filterText;
+  const conditions: QueryCondition[] = settings.conditions;
+  const view = panelSettingsView(settings, "chart");
+  const monthFilter = settings.monthFilter;
+  const [queryOpen, setQueryOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!spec || !entity) return;
@@ -106,11 +166,19 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
     return subscribeSchemaChanged(spec.entityKey, queuedLoad);
   }, [spec, queuedLoad]);
 
-  const filteredRows = useMemo(() => filterChartRows(rows, filterText), [rows, filterText]);
+  const filteredRows = useMemo(
+    () => applyQueryConditions(filterChartRows(rows, filterText), conditions),
+    [rows, filterText, conditions],
+  );
   const segments = useMemo(
     () => (spec ? monthlySumSegments(filteredRows, spec) : []),
     [spec, filteredRows],
   );
+  const listRows = useMemo(
+    () => (spec ? filterRowsByMonth(filteredRows, spec, monthFilter) : filteredRows),
+    [spec, filteredRows, monthFilter],
+  );
+  const queryApplied = filterText.trim() !== "" || queryConditionsApplied(conditions);
   const chartType = resolveChartType({ chartType: chartTypeChoice }, [...CHART_TYPES]);
   const linePoints = segments.map((s, i) => ({ x: i, y: s.value }));
 
@@ -150,29 +218,59 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
         </div>
       )}
       <PanelStatusLine panelId={props.panelId} />
-      {/* The full toolbar: chart type, row filter, queued
-          refresh, and the download icon + format menu (the
-          chart report in every format). */}
+      {/* The full toolbar: the List/Chart toggle, chart type,
+          row filter, the QUERY option (the Dashboard Template's
+          query builder over the entity's declared fields —
+          0.7.0), queued refresh, and the download icon + format
+          menu (the chart report in every format). */}
       <div style={{ display: "flex", gap: 8, margin: "8px 0", flexWrap: "wrap", alignItems: "center" }}>
-        <select
-          className="form-select form-select-sm w-auto"
-          aria-label="Chart type"
-          value={chartType}
-          onChange={(e) => setChartTypeChoice(e.target.value as ChartType)}
-        >
-          {CHART_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
+        <div className="btn-group" role="group" aria-label={`View for ${spec.title}`}>
+          <button
+            type="button"
+            className={view === "list" ? "btn btn-sm btn-primary" : "btn btn-sm btn-outline-secondary"}
+            aria-pressed={view === "list"}
+            onClick={() => patchSettings({ view: "list" })}
+          >
+            List
+          </button>
+          <button
+            type="button"
+            className={view === "chart" ? "btn btn-sm btn-primary" : "btn btn-sm btn-outline-secondary"}
+            aria-pressed={view === "chart"}
+            onClick={() => patchSettings({ view: "chart" })}
+          >
+            Chart
+          </button>
+        </div>
+        {view === "chart" && (
+          <select
+            className="form-select form-select-sm w-auto"
+            aria-label="Chart type"
+            value={chartType}
+            onChange={(e) => patchSettings({ chartType: e.target.value })}
+          >
+            {CHART_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        )}
         <input
           type="text"
           className="form-control form-control-sm w-auto"
           aria-label={`Filter ${entity.title} rows`}
           placeholder="Filter rows…"
           value={filterText}
-          onChange={(e) => setFilterText(e.target.value)}
+          onChange={(e) => patchSettings({ filterText: e.target.value })}
+        />
+        <QueryConditionsEditor
+          idPrefix={props.panelId}
+          fields={columns}
+          conditions={conditions}
+          onChange={(next) => patchSettings({ conditions: next })}
+          open={queryOpen}
+          onOpenChange={setQueryOpen}
         />
         <button type="button" className="btn btn-sm btn-outline-secondary" onClick={queuedLoad}>
           Refresh
@@ -185,7 +283,25 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
           }}
         />
         <span className="sub">
-          {filteredRows.length} of {rows.length} rows · {segments.length} months
+          {view === "list" ? (
+            <>
+              {listRows.length} of {rows.length} rows
+              {monthFilter && (
+                <>
+                  {" "}
+                  in group “{monthFilter}” (
+                  <button type="button" className="link-btn" onClick={() => patchSettings({ monthFilter: "" })}>
+                    show all
+                  </button>
+                  )
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              {filteredRows.length} of {rows.length} rows · {segments.length} months
+            </>
+          )}
         </span>
       </div>
       {status === "error" ? (
@@ -198,12 +314,38 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
               <span>Loading {spec.title}…</span>
             </div>
           )}
-          <ChartView
-            type={chartType}
-            segments={segments}
-            points={chartType === "point" || chartType === "line" ? linePoints : undefined}
-            title={spec.title}
-          />
+          {view === "chart" ? (
+            <ChartView
+              type={chartType}
+              segments={segments}
+              points={chartType === "point" || chartType === "line" ? linePoints : undefined}
+              title={spec.title}
+              onSegmentSelect={(label) => {
+                patchSettings({ monthFilter: label, view: "list" });
+              }}
+            />
+          ) : listRows.length === 0 ? (
+            <p className="sub">{queryApplied || monthFilter ? "No records match this query." : "No rows yet."}</p>
+          ) : (
+            <table className="table table-sm table-striped align-middle">
+              <thead>
+                <tr>
+                  {columns.map((c) => (
+                    <th key={c}>{c}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {listRows.map((row, i) => (
+                  <tr key={i}>
+                    {columns.map((c) => (
+                      <td key={c}>{row[c] == null ? "—" : String(row[c])}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </>
       )}
     </section>
