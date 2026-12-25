@@ -190,6 +190,7 @@ export function ErDiagramBody(): ReactElement {
           <h4 style={{ fontSize: 13 }}>Selected entity data</h4>
           <p className="sub">Schema-backed filters, fields, list and chart for {doc.entities.find((e) => e.key === selectedKey)?.title ?? selectedKey}.</p>
           <DirectEntityBody
+            key={selectedKey}
             dataViewOnly
             panelId="view-er-diagram"
             descriptor={{ id: `er-diagram-data-${selectedKey}`, kind: "panel", title: `Entity data: ${selectedKey}`, panelId: "direct-entity", recordKind: selectedKey }}

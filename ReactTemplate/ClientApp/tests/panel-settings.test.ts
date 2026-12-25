@@ -63,6 +63,8 @@ describe("sanitizePanelSettings", () => {
 
   test("a partial object completes from the defaults, field by field", () => {
     const s = sanitizePanelSettings({ filterText: "rent" });
+    expect(s.mode).toBe("view");
+    expect(s.lookupField).toBe("");
     expect(s.filterText).toBe("rent");
     expect(s.conditions).toEqual([]);
     expect(s.view).toBeNull();
@@ -73,12 +75,16 @@ describe("sanitizePanelSettings", () => {
 
   test("malformed fields fall back individually, good ones survive", () => {
     const s = sanitizePanelSettings({
+      mode: "unknown",
+      lookupField: "status",
       filterText: 42,
       view: "sideways",
       chartType: "",
       chartField: "status",
       monthFilter: "2026-12",
     });
+    expect(s.mode).toBe("view");
+    expect(s.lookupField).toBe("status");
     expect(s.filterText).toBe("");
     expect(s.view).toBeNull();
     expect(s.chartType).toBe("bar");
@@ -89,6 +95,12 @@ describe("sanitizePanelSettings", () => {
   test("the saved view is kept when it is a real view", () => {
     expect(sanitizePanelSettings({ view: "chart" }).view).toBe("chart");
     expect(sanitizePanelSettings({ view: "list" }).view).toBe("list");
+  });
+
+  test("the entity mode and Lookup field persist with the panel settings", () => {
+    const s = sanitizePanelSettings({ mode: "lookup", lookupField: "company" });
+    expect(s.mode).toBe("lookup");
+    expect(s.lookupField).toBe("company");
   });
 
   test("conditions are validated: bad shapes and unknown ops drop, good ones stay", () => {
@@ -169,9 +181,12 @@ describe("the layout slice's saved settings", () => {
     let s = initLayout();
     s = layoutReducer(s, panelSettingsChanged({ panelId: "p1", patch: { filterText: "a" } }));
     s = layoutReducer(s, panelSettingsChanged({ panelId: "p1", patch: { view: "chart" } }));
+    s = layoutReducer(s, panelSettingsChanged({ panelId: "p1", patch: { mode: "graph", lookupField: "status" } }));
     const read = selectPanelSettings({ layout: s }, "p1");
     expect(read.filterText).toBe("a");
     expect(read.view).toBe("chart");
+    expect(read.mode).toBe("graph");
+    expect(read.lookupField).toBe("status");
   });
 
   test("a settings write touches nothing else — the envelope is reference-identical", () => {
@@ -231,6 +246,8 @@ describe("the layout slice's saved settings", () => {
     // to storage, parse it back on the next launch.
     const revived = JSON.parse(JSON.stringify(s)) as LayoutState;
     expect(selectPanelSettings({ layout: revived }, "view-ledger-chart")).toEqual({
+      mode: "view",
+      lookupField: "",
       filterText: "rent",
       conditions: [cond("status", "equals", "paid")],
       view: "list",

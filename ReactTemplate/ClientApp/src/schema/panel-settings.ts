@@ -52,6 +52,7 @@ import {
   type QueryCondition,
   type QueryConditionOp,
 } from "./query-conditions";
+import { sanitizeEntityPanelMode, type EntityPanelMode } from "./entity-panel-modes";
 
 /** One panel's saved toolbar/view settings. Every field has
  * a default (DEFAULT_PANEL_SETTINGS), so a partial persisted
@@ -63,6 +64,10 @@ import {
  * applies its own landing default over it. Once the user
  * toggles, the picked view is what persists. */
 export interface PanelSettings {
+  /** The direct entity surface: View / Lookup / Graph / Search. */
+  mode: EntityPanelMode;
+  /** Schema field selected by Lookup mode. */
+  lookupField: string;
   filterText: string;
   conditions: QueryCondition[];
   view: "list" | "chart" | null;
@@ -75,6 +80,8 @@ export interface PanelSettings {
  * anything — and what Reset layout restores (the layout
  * slice clears the saved map on reset). */
 export const DEFAULT_PANEL_SETTINGS: PanelSettings = {
+  mode: "view",
+  lookupField: "",
   filterText: "",
   conditions: [],
   view: null,
@@ -114,6 +121,8 @@ export function sanitizePanelSettings(value: unknown): PanelSettings {
   if (!isRecord(value)) return { ...DEFAULT_PANEL_SETTINGS, conditions: [] };
   const rawConditions = Array.isArray(value.conditions) ? value.conditions : [];
   return {
+    mode: sanitizeEntityPanelMode(value.mode),
+    lookupField: asString(value.lookupField),
     filterText: asString(value.filterText),
     conditions: rawConditions
       .map(sanitizeCondition)

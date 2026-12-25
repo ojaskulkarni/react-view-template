@@ -73,7 +73,8 @@ import { openSchemaEntity } from "./schema-openers";
 import { registerPanelHandle } from "../agent/ask-panels";
 import { groupedCounts, pointSeries, resolveChartType, CHART_TYPES, type ChartType } from "./charts";
 import { QueryConditionsEditor } from "./QueryConditionsEditor";
-import { applyPanelQuery, type QueryCondition } from "./query-conditions";
+import { type QueryCondition } from "./query-conditions";
+import { ENTITY_PANEL_MODES, entityModeSwitchPatch, filterEntityPanelRows } from "./entity-panel-modes";
 import { ChartView } from "./chart-view";
 import { ExportMenu } from "../panels/ExportMenu";
 import {
@@ -135,19 +136,23 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
     [dispatch, props.descriptor.id],
   );
   const view = panelSettingsView(settings, "list");
+  const mode = settings.mode;
   const chartTypeChoice = settings.chartType;
   const chartField = settings.chartField;
+  const lookupField = settings.lookupField;
   const filterText = settings.filterText;
   const conditions: QueryCondition[] = settings.conditions;
   const [queryOpen, setQueryOpen] = useState(true);
-  const filteredRows = useMemo(
-    () => applyPanelQuery(rows, filterText, conditions),
-    [rows, filterText, conditions],
-  );
-
   const fieldSet = useMemo(
     () => (entity ? directFieldSet(doc, entity, master, mapping) : null),
     [doc, entity, master, mapping],
+  );
+  const activeLookupField =
+    fieldSet?.fields.find((field) => field.name === lookupField)?.name ?? fieldSet?.fields[0]?.name ?? "";
+  const effectiveView = mode === "graph" ? "chart" : mode === "view" ? view : "list";
+  const filteredRows = useMemo(
+    () => filterEntityPanelRows(rows, mode, activeLookupField, filterText, conditions),
+    [rows, mode, activeLookupField, filterText, conditions],
   );
   const keyField = entity ? masterKeyOf(entity) : "id";
 
@@ -298,6 +303,22 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
         {entity.title}
         {master ? ` — of ${master.entityKey} ${master.value}` : ""}
       </div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", margin: "8px 0" }} role="group" aria-label={`Mode for ${entity.title}`}>
+        <span className="sub" style={{ fontWeight: 600 }}>Mode</span>
+        {ENTITY_PANEL_MODES.map((option) => (
+          <button
+            key={option.mode}
+            type="button"
+            className={mode === option.mode ? "btn btn-sm btn-primary" : "btn btn-sm btn-outline-secondary"}
+            aria-pressed={mode === option.mode}
+            title={option.description}
+            onClick={() => patchSettings(entityModeSwitchPatch(option.mode))}
+          >
+            {option.label}
+          </button>
+        ))}
+        <span className="sub">{ENTITY_PANEL_MODES.find((option) => option.mode === mode)?.description}</span>
+      </div>
       {related.length > 0 && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "8px 0" }}>
           <span className="sub">Related:</span>
@@ -324,7 +345,7 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
       )}
       {status !== "error" && (
         <>
-          {!props.dataViewOnly && <form
+          {!props.dataViewOnly && mode === "view" && <form
             onSubmit={(e) => {
               e.preventDefault();
               void save();
@@ -375,25 +396,39 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
             </div>
           </form>}
           <div style={{ display: "flex", gap: 8, margin: "8px 0", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className={view === "list" ? "btn btn-sm btn-primary" : "btn btn-sm btn-outline-secondary"}
-              onClick={() => patchSettings({ view: "list" })}
-            >
-              List
-            </button>
-            <button
-              type="button"
-              className={view === "chart" ? "btn btn-sm btn-primary" : "btn btn-sm btn-outline-secondary"}
-              onClick={() => patchSettings({ view: "chart" })}
-            >
-              Chart
-            </button>
+            {mode === "view" && (
+              <>
+                <button
+                  type="button"
+                  className={view === "list" ? "btn btn-sm btn-primary" : "btn btn-sm btn-outline-secondary"}
+                  onClick={() => patchSettings({ view: "list" })}
+                >
+                  List
+                </button>
+                <button
+                  type="button"
+                  className={view === "chart" ? "btn btn-sm btn-primary" : "btn btn-sm btn-outline-secondary"}
+                  onClick={() => patchSettings({ view: "chart" })}
+                >
+                  Chart
+                </button>
+              </>
+            )}
+            {mode === "lookup" && (
+              <select
+                className="form-select form-select-sm w-auto"
+                aria-label={`Lookup field for ${entity.title}`}
+                value={activeLookupField}
+                onChange={(e) => patchSettings({ lookupField: e.target.value })}
+              >
+                {fieldSet.fields.map((field) => <option key={field.name} value={field.name}>{field.name}</option>)}
+              </select>
+            )}
             <input
               type="text"
               className="form-control form-control-sm w-auto"
-              aria-label={`Filter ${entity.title} rows`}
-              placeholder="Filter rows…"
+              aria-label={mode === "lookup" ? `Look up ${entity.title} by ${activeLookupField}` : `Search ${entity.title} fields`}
+              placeholder={mode === "lookup" ? `Lookup ${activeLookupField}…` : mode === "search" ? "Search every field…" : "Filter rows…"}
               value={filterText}
               onChange={(e) => patchSettings({ filterText: e.target.value })}
             />
@@ -414,11 +449,11 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
                 the full underlying list). */}
             <ExportMenu
               formats={["xlsx", "docx", "pdf"]}
-              tooltip={view === "chart" ? "Download chart report" : "Download data"}
+              tooltip={effectiveView === "chart" ? "Download chart report" : "Download data"}
               onExport={async (format: ExportFormat) => {
                 const columns = fieldSet.fields.map((f) => f.name);
                 const tableRows = filteredRows.map((r) => columns.map((c) => r[c] ?? null));
-                if (view === "chart") {
+                if (effectiveView === "chart") {
                   await downloadChartExport(
                     `${entity.title} by ${groupField}`,
                     chartType,
@@ -438,7 +473,7 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
                 }
               }}
             />
-            {view === "chart" && (
+            {effectiveView === "chart" && (
               <>
                 <select
                   className="form-select form-select-sm w-auto"
@@ -469,7 +504,7 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
               </>
             )}
           </div>
-          {view === "chart" ? (
+          {effectiveView === "chart" ? (
             <ChartView
               type={chartType}
               segments={chartType === "point" ? undefined : segments}
@@ -487,7 +522,7 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
                   {fieldSet.fields.map((f) => (
                     <th key={f.name}>{f.name}</th>
                   ))}
-                  {!props.dataViewOnly && <th>Actions</th>}
+                  {!props.dataViewOnly && mode === "view" && <th>Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -496,7 +531,7 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
                     {fieldSet.fields.map((f) => (
                       <td key={f.name}>{row[f.name] == null ? "—" : String(row[f.name])}</td>
                     ))}
-                    {!props.dataViewOnly && <td>
+                    {!props.dataViewOnly && mode === "view" && <td>
                       <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => startEdit(row)}>
                         Modify
                       </button>
