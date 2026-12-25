@@ -21,6 +21,7 @@ dist-ssr
 *.ntvs*
 *.njsproj
 *.sln
+!ReactTemplate/ReactTemplate.sln
 *.sw?
 /ReactTemplate/.vs
 /tests-ef/EfCheck
