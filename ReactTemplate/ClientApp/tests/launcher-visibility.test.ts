@@ -7,6 +7,7 @@
 // persisted — the persist whitelist is layout-only), starting
 // closed and following launcherDrawerChanged both ways.
 
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import { serializeDockviewLayout } from "../src/panels/engine";
 import layoutReducer, {
@@ -68,5 +69,22 @@ describe("the drawer-open flag (ui slice)", () => {
     expect(selectLauncherDrawerOpen({ ui: open })).toBe(true);
     const closed = uiReducer(open, launcherDrawerChanged(false));
     expect(selectLauncherDrawerOpen({ ui: closed })).toBe(false);
+  });
+});
+
+describe("launcher interaction wiring", () => {
+  const appSource = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const launcherSource = readFileSync(new URL("../src/panels/Launcher.tsx", import.meta.url), "utf8");
+
+  test("a mouse entering the left edge reveals the launcher drawer", () => {
+    expect(appSource).toContain('className="launcher-edge-reveal"');
+    expect(appSource).toContain('event.pointerType === "mouse"');
+    expect(appSource).toContain("dispatch(launcherDrawerChanged(true))");
+  });
+
+  test("the layout menu has one React click owner and closes outside", () => {
+    expect(launcherSource).toContain("onClick={() => onMenuOpenChange(!menuOpen)}");
+    expect(launcherSource).toContain('document.addEventListener("pointerdown", onPointerDown)');
+    expect(launcherSource).not.toContain('data-bs-toggle="dropdown"');
   });
 });

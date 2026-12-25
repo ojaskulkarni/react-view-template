@@ -137,7 +137,7 @@ export function DirectEntityBody(props: BodyProps): ReactElement {
   const chartField = settings.chartField;
   const filterText = settings.filterText;
   const conditions: QueryCondition[] = settings.conditions;
-  const [queryOpen, setQueryOpen] = useState(false);
+  const [queryOpen, setQueryOpen] = useState(true);
   const filteredRows = useMemo(
     () => applyPanelQuery(rows, filterText, conditions),
     [rows, filterText, conditions],

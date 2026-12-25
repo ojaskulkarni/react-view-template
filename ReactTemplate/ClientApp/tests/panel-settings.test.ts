@@ -270,4 +270,11 @@ describe("the bodies' wiring (structural)", () => {
     expect(chartBody).toContain('panelSettingsView(settings, "chart")');
     expect(entityBody).toContain('panelSettingsView(settings, "list")');
   });
+
+  test("chart and entity field-query builders are visible on first open", () => {
+    expect(chartBody).toContain("const [queryOpen, setQueryOpen] = useState(true)");
+    expect(entityBody).toContain("const [queryOpen, setQueryOpen] = useState(true)");
+    expect(chartBody).toContain("fields={columns}");
+    expect(entityBody).toContain("fields={fieldSet.fields.map((f) => f.name)}");
+  });
 });

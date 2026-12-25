@@ -49,10 +49,8 @@
 //      sections above render through the same visibility
 //      filter, and the manifest load below seeds the state
 //      from the host's startup "Shell" configuration until the
-//      user's first toggle. The menu itself is a Bootstrap 5
-//      dropdown (dropup) since PanelHost 0.6.0 (Dec 25, 2026):
-//      Bootstrap's JS owns its open state, mirrored into the
-//      lifted menuOpen the binding's Escape rule reads, and
+//      user's first toggle. The menu uses Bootstrap 5 dropup
+//      styling with React as the single owner of its open state;
 //      the launcher's lists (Related / Schema relations / Open
 //      panels) are Bootstrap list groups — the shell's menus
 //      and lists are Bootstrap 5 markup throughout. (A Back
@@ -265,44 +263,20 @@ export function Launcher(props: LauncherProps): ReactElement {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [menuOpen, onMenuOpenChange]);
 
-  // The Layout menu is a Bootstrap 5 dropdown (Dec 25, 2026,
-  // PanelHost 0.6.0 — the shell's menus are Bootstrap markup,
-  // per Ojas's direction): Bootstrap's JS bundle (imported in
-  // main.tsx) owns the menu's open state — the toggle carries
-  // data-bs-toggle="dropdown" and data-bs-auto-close="outside",
-  // so a click INSIDE the menu (above all the visibility
-  // checkboxes, flipped several in a row) never closes it,
-  // while an outside click or Escape does. The lifted menuOpen
-  // state stays, because the binding's Escape rule reads it
-  // through App's overlayOpen: Bootstrap's show/hide events are
-  // mirrored into it by the first effect, and an EXTERNAL close
-  // (a pick handler below, the Escape listener above, the
-  // drawer's close in App — all of which only clear menuOpen)
-  // is driven back into the dropdown by the second effect,
-  // which clicks the toggle only while Bootstrap shows it open
-  // (aria-expanded is Bootstrap's own marker — no loop: the
-  // click's hide event sets menuOpen false, already false).
+  // The Layout menu uses Bootstrap's dropup styling but React
+  // owns its state. A document pointer listener closes it only
+  // when the press starts outside this menu; checkbox clicks
+  // stay open, while Escape and the pick handlers close it.
   const layoutDropdownRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const el = layoutDropdownRef.current;
-    if (!el) return;
-    const onShow = () => onMenuOpenChange(true);
-    const onHide = () => onMenuOpenChange(false);
-    el.addEventListener("show.bs.dropdown", onShow);
-    el.addEventListener("hide.bs.dropdown", onHide);
-    return () => {
-      el.removeEventListener("show.bs.dropdown", onShow);
-      el.removeEventListener("hide.bs.dropdown", onHide);
+    if (!menuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !layoutDropdownRef.current?.contains(target)) onMenuOpenChange(false);
     };
-  }, [onMenuOpenChange]);
-
-  useEffect(() => {
-    if (menuOpen) return;
-    const toggle = layoutDropdownRef.current?.querySelector<HTMLElement>(
-      '[data-bs-toggle="dropdown"]',
-    );
-    if (toggle && toggle.getAttribute("aria-expanded") === "true") toggle.click();
-  }, [menuOpen]);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [menuOpen, onMenuOpenChange]);
 
   // The sections as SHOWN (Dec 25, 2026): the user-profile
   // filter shaped `sections`; the shell VISIBILITY filter
@@ -497,25 +471,21 @@ export function Launcher(props: LauncherProps): ReactElement {
       )}
 
       <div className="launcher-layout">
-        {/* The Layout menu (Dec 25, 2026, 0.6.0): a Bootstrap 5
-            DROPUP — the menu sits at the launcher's bottom, so
-            it opens upward. Bootstrap's JS owns the open state
-            (the sync effects above keep the lifted menuOpen in
-            step); data-bs-auto-close="outside" keeps the menu
-            open across the visibility-checkbox flips below.
-            The pick handlers are unchanged from the hand-rolled
-            menu: each closes through onMenuOpenChange(false),
-            which the close effect drives back into Bootstrap. */}
+        {/* The Layout dropup is controlled by React. Keeping one
+            owner for open/close state avoids Bootstrap's event
+            handlers racing the shell state when users click it. */}
         <div className="dropdown dropup" ref={layoutDropdownRef}>
           <button
             type="button"
             className="btn btn-sm dropdown-toggle w-100"
-            data-bs-toggle="dropdown"
-            data-bs-auto-close="outside"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-controls="rvt-layout-menu"
+            onClick={() => onMenuOpenChange(!menuOpen)}
           >
             Layout
           </button>
-          <ul className="dropdown-menu w-100" role="menu">
+          <ul id="rvt-layout-menu" className={`dropdown-menu w-100${menuOpen ? " show" : ""}`} role="menu">
             <li>
               <button
                 type="button"

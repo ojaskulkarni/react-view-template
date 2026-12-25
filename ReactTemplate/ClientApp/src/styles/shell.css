@@ -85,6 +85,9 @@
   border-radius: 999px; box-shadow: var(--card-shadow); cursor: pointer; font: inherit; }
 .launcher-toggle:hover { background: var(--ui-hover-bg); }
 .launcher-toggle > span:first-child { font-size: 16px; line-height: 1; }
+.launcher-edge-reveal { position: fixed; inset: 0 auto 0 0; width: 12px; z-index: 49; cursor: pointer; }
+.launcher-edge-reveal:hover { background: linear-gradient(90deg, rgba(45, 108, 223, .12), transparent); }
+@media (hover: none) { .launcher-edge-reveal { display: none; } }
 .launcher-backdrop { position: fixed; inset: 0; background: rgba(28, 35, 51, .38); z-index: 60; }
 .launcher-drawer { position: fixed; top: 0; left: 0; bottom: 0; z-index: 61;
   display: flex; flex-direction: column; padding: 12px 0 12px 12px; }

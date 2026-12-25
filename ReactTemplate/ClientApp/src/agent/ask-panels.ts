@@ -13,7 +13,7 @@
 //     launcher's clicks take (focus-or-create, the dirty guard on
 //     close, tabbed/docked/stacked/overlay placement alike).
 //   - Addressing is ask-core's resolvePanelName over the manifest
-//     entities + the currently open panels; verbs are checked
+//     entities, registered built-ins, and currently open panels; verbs are checked
 //     against the panel's CATEGORY before anything runs.
 //   - Field writes (change / bulk / clear / reset) read and write
 //     the RENDERED form through the field model (ask-core): the
@@ -28,7 +28,8 @@ import { facadeRef } from "../panels/facade";
 import { mvcEntities, type MvcPanelEntity } from "../panels/mvc-manifest";
 import { mvcEditPanelId, mvcMasterPanelId } from "../panels/mvc-core";
 import { mvcContactEditPanelId } from "../panels/mvc-contacts-core";
-import { openMvcEntityEdit, openMvcMaster } from "../panels/openers";
+import { PANEL_REGISTRY } from "../store/layoutSlice";
+import { openMvcEntityEdit, openMvcMaster, openRegisteredPanel } from "../panels/openers";
 import {
   currentShellVisibility,
   shellCategoryVisible,
@@ -238,6 +239,9 @@ export interface OpenPanelInfo {
    * 2026) — a bare field update ("add phone …") targets the
    * record in the ACTIVE edit panel. */
   active?: boolean;
+  /** Whether this descriptor is open in Dockview. Omitted is
+   * treated as true for existing callers and older payloads. */
+  open?: boolean;
 }
 
 /** The structural shape of a layout panel descriptor, for
@@ -255,19 +259,47 @@ export interface PanelDescriptorLike {
  * entity key, the record an edit panel holds, and which panel
  * is active. This is what AskPanel sends the server with each
  * prompt AND what the executor dedupes against: the single
- * source of truth for "already open". */
+ * source of truth for "already open". Ask itself is excluded so
+ * its floating window cannot become the target context. */
 export function openPanelInfos(
   descriptors: readonly PanelDescriptorLike[],
   activePanelId: string,
+  contextActivePanelId = activePanelId,
 ): OpenPanelInfo[] {
-  return descriptors.map((p) => ({
+  return descriptors.filter((p) => p.id !== "view-ask").map((p) => ({
     panelId: p.id,
     title: p.title,
     panelKey: p.panelId,
     entityKey: p.recordKind,
     recordId: p.recordId ?? null,
-    active: p.id === activePanelId,
+    active: p.id === contextActivePanelId,
+    open: true,
   }));
+}
+
+/** Ask also needs names for closed built-in panels so a request
+ * like "open Ledger Chart" can target the real chart panel. The
+ * closed entries are explicitly marked; they never masquerade as
+ * open context for update resolution. */
+export function askPanelContextInfos(
+  descriptors: readonly PanelDescriptorLike[],
+  activePanelId: string,
+  contextActivePanelId = activePanelId,
+): OpenPanelInfo[] {
+  const open = openPanelInfos(descriptors, activePanelId, contextActivePanelId);
+  const openIds = new Set(open.map((panel) => panel.panelId));
+  return [
+    ...open,
+    ...PANEL_REGISTRY.filter((panel) => !openIds.has(panel.id)).map((panel) => ({
+      panelId: panel.id,
+      title: panel.title,
+      panelKey: panel.panelId,
+      entityKey: panel.recordKind,
+      recordId: panel.recordId ?? null,
+      active: false,
+      open: false,
+    })),
+  ];
 }
 
 /** The addressable set: the manifest entities (master + the
@@ -276,7 +308,7 @@ export function openPanelInfos(
  * layout — never a stored list. */
 export function addressablePanels(openPanels: readonly OpenPanelInfo[]): AddressablePanel[] {
   const out: AddressablePanel[] = [];
-  const openIds = new Set(openPanels.map((p) => p.panelId));
+  const openIds = new Set(openPanels.filter((p) => p.open !== false).map((p) => p.panelId));
   for (const entity of mvcEntities()) {
     out.push({
       panelId: mvcMasterPanelId(entity.key),
@@ -293,7 +325,17 @@ export function addressablePanels(openPanels: readonly OpenPanelInfo[]): Address
       name: p.title,
       category: categoryForPanelId(p.panelId, p.panelKey),
       entityKey: p.entityKey,
-      open: true,
+      open: p.open !== false,
+    });
+  }
+  for (const descriptor of PANEL_REGISTRY) {
+    if (out.some((p) => p.panelId === descriptor.id)) continue;
+    out.push({
+      panelId: descriptor.id,
+      name: descriptor.title,
+      category: categoryForPanelId(descriptor.id, descriptor.panelId),
+      entityKey: descriptor.recordKind,
+      open: openIds.has(descriptor.id),
     });
   }
   return out;
@@ -501,6 +543,7 @@ async function executeDirectiveInner(
         return hiddenCategoryOutcome("mvc");
       }
       if (target.entityKey && !target.open) openMvcMaster(target.entityKey);
+      else if (!target.open) openRegisteredPanel(target.panelId);
       else facade?.focusPanel(target.panelId);
       return { ok: true, text: `Opened ${target.name}.` };
     }

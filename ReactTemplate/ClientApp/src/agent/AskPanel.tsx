@@ -56,7 +56,8 @@ import {
   postAsk,
   type AskResponse,
 } from "./ask-client";
-import { executeDirective, openPanelInfos, type AskDirective } from "./ask-panels";
+import { activeAskContextPanelId } from "../panels/openers";
+import { askPanelContextInfos, executeDirective, type AskDirective } from "./ask-panels";
 import { askSurfaceMode, DEFAULT_ASK_SETTINGS, validationReadout } from "./ask-core";
 import { dictationSupported, speakAnswer, startDictation } from "./ask-voice";
 import { AskVoiceControls } from "./AskVoiceControls";
@@ -167,16 +168,25 @@ export function AskPanelBody(props: BodyProps): ReactElement {
     void loadAskDiscovery().then(() => setSettingsLoaded(true));
   }, []);
 
-  // The open-panel context (Dec 25, 2026): the descriptors'
-  // identity — which panels are open, which is active, and
-  // which entity/record each edit panel holds. It goes to the
-  // server with every prompt (the update resolver's world) and
-  // drives the executor's dedupe. The LIVE variant reads the
-  // store directly, so a directive sequence that opens a panel
+  // The panel context (Dec 25, 2026): omit Ask itself, preserve
+  // the panel that was active just before Ask opened, and include
+  // known built-in panels as closed choices. The live variant
+  // reads the store directly so a sequence that opens a panel
   // and then writes to it sees the panel it just opened.
-  const openPanels = openPanelInfos(panels, activePanelId);
-  const liveOpenPanels = () =>
-    openPanelInfos(selectPanels(store.getState()), selectActivePanelId(store.getState()));
+  const contextActivePanelId =
+    activePanelId === "view-ask"
+      ? activeAskContextPanelId() ?? panels.filter((panel) => panel.id !== "view-ask").at(-1)?.id ?? ""
+      : activePanelId;
+  const openPanels = askPanelContextInfos(panels, activePanelId, contextActivePanelId);
+  const liveOpenPanels = () => {
+    const currentPanels = selectPanels(store.getState());
+    const currentActive = selectActivePanelId(store.getState());
+    const contextActive =
+      currentActive === "view-ask"
+        ? activeAskContextPanelId() ?? currentPanels.filter((panel) => panel.id !== "view-ask").at(-1)?.id ?? ""
+        : currentActive;
+    return askPanelContextInfos(currentPanels, currentActive, contextActive);
+  };
 
   const applyResponse = async (response: AskResponse, confirmed: boolean) => {
     if (!response.configured) {

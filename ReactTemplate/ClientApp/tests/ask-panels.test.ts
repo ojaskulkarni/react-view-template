@@ -161,6 +161,12 @@ describe("name resolution + scroll planning (UC-04)", () => {
     expect(outcome.ok).toBe(false);
     expect(outcome.text).toContain("couldn't match that to a panel title");
   });
+
+  test("opening a closed registered chart opens the real panel", async () => {
+    const outcome = await executeDirective({ verb: "open", panel: "Ledger Chart" }, { ...ctx(), openPanels: [] });
+    expect(outcome.ok).toBe(true);
+    expect(openCalls[0]?.descriptor.id).toBe("view-ledger-chart");
+  });
 });
 
 // ------------------------------------------------------- category gating

@@ -62,6 +62,10 @@ public sealed class AskPanelContext
     public string? EntityKey { get; set; }
     public int? RecordId { get; set; }
     public bool Active { get; set; }
+    /// <summary>Whether the descriptor is currently open in the
+    /// shell. Missing values from older clients remain open. The
+    /// shell also sends closed built-in panels so Ask can open them.</summary>
+    public bool Open { get; set; } = true;
 }
 
 public sealed class ConfirmedOperation
@@ -400,16 +404,16 @@ public sealed class AskService(
 
         var tools = BuildTools(context, directives);
         var client = new FunctionInvokingChatClient(chatClient!);
-        // A real provider also hears which panels are open (the
-        // system prompt addresses panels by their open titles;
-        // Dec 25, 2026). The scripted stub does NOT get the
+        // A real provider also hears which panels are open and
+        // which built-in panels are available by name. The scripted stub does NOT get the
         // trailer — its grammar reads the bare prompt, and the
         // deterministic resolver above owns context there.
         var userText = prompt;
         if (!aiSettings.UseStub && request.Panels is { Count: > 0 } openPanels)
         {
-            var trailer = string.Join("; ", openPanels.Select(p =>
-                $"[Open now: {p.Title} ({p.EntityKey}{(p.RecordId is not null ? $" record {p.RecordId}" : "")}{(p.Active ? ", active" : "")})]"));
+            var trailer = string.Join("; ", openPanels.Select(p => p.Open
+                ? $"[Open now: {p.Title} ({p.EntityKey}{(p.RecordId is not null ? $" record {p.RecordId}" : "")}{(p.Active ? ", active" : "")})]"
+                : $"[Available panel: {p.Title} (closed)]"));
             userText = $"{prompt}\n\n{trailer}";
         }
         var userContents = new List<AIContent> { new TextContent(userText) };
@@ -680,7 +684,7 @@ public sealed class AskService(
             Data operations (function tools named with '_' for '.'):
             {operations}
 
-            Panels are addressed BY NAME — the manifest entity titles ({panels}) and the titles of currently open panels. Panel tools: open_create_panel, open_record_panel, open_master_panel open panels through the manifest (focus-or-create). panel_action runs a verb on an open panel by name. The verbs a panel supports follow its CATEGORY:
+            Panels are addressed BY NAME — the manifest entity titles ({panels}), currently open panels, and any closed built-in panels named in the user's context. Panel tools: open_create_panel, open_record_panel, open_master_panel open panels through the manifest (focus-or-create). panel_action can open a named available panel or run a verb on an open panel. The verbs a panel supports follow its CATEGORY:
             - predefined panels (built-in / chart panels): the full toolbar — open, close, focus, scroll, scrollToTop, scrollToLeft, refresh, filter, editQuery, editRelationships.
             - mvc-based panels (the manifest form panels): the form verbs — open, close, focus, scroll, scrollToTop, scrollToLeft, refresh, highlightField, changeField, bulkUpdate, clearFields, resetFields, save, cancel, readValidationErrors.
             - direct entity panels (a master entity's referenced entities, from the entity-relationship data): open, close, focus, scroll, scrollToTop, scrollToLeft, refresh, filter, editQuery, openRelated, createRelated.

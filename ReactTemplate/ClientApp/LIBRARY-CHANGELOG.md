@@ -9,6 +9,9 @@ change: what changed, and which versions work together.
 
 | Library | Manifest | Host requirements |
 |---|---|---|
+| 0.7.2 | v1 | Same host requirements as 0.7.1; no manifest or deployment setting changes |
+| 0.7.1 | v1 | Same host requirements as 0.7.0; no manifest or deployment setting changes |
+| 0.7.0 | v1 | .NET 8 host (`net8.0`); Microsoft.Extensions.AI 10.3.0 (+ Microsoft.Extensions.AI.OpenAI 10.3.0 for an OpenAI-compatible provider); React shell with dockview ^8, Redux Toolkit ^2, React ^19; a `/Panels/Manifest` endpoint and an agent contract endpoint in the host |
 | 0.2.0 | v1 | .NET 8 host (`net8.0`); Microsoft.Extensions.AI 10.3.0 (+ Microsoft.Extensions.AI.OpenAI 10.3.0 for an OpenAI-compatible provider); React shell with dockview ^8, Redux Toolkit ^2, React ^19; a `/Panels/Manifest` endpoint and an agent contract endpoint in the host |
 | 0.1.0 | v1 | .NET 8 host (`net8.0`); React shell with dockview ^8, Redux Toolkit ^2, React ^19; a `/Panels/Manifest` endpoint in the host |
 
@@ -24,6 +27,17 @@ Rules:
   behavior switches.
 
 ## Changelog
+
+### 0.7.2 — Dec 25, 2026 (panel interaction + Ask routing)
+
+- Added a left-edge hover reveal for the hidden panel launcher.
+- Made the layout menu React-controlled so one click opens it and outside
+  clicks or Escape close it without Bootstrap and React competing.
+- Expanded Ask context to include registered closed panels; an Ask open
+  request now opens the actual registered chart window.
+- Opened chart and direct-entity query builders by default so their
+  schema-backed field pickers are visible when panels open.
+- Kept the manifest at v1. No configuration migration is required.
 
 ### 0.2.0 — Dec 24, 2026 (Ask layer + platform round)
 

@@ -176,6 +176,7 @@ export async function postAsk(
           entityKey: p.entityKey ?? null,
           recordId: p.recordId ?? null,
           active: p.active ?? false,
+          open: p.open ?? true,
         })),
       }),
     });

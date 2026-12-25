@@ -307,16 +307,25 @@ export default function App(): ReactElement {
         ) : (
           <>
             {!drawerOpen && (
-              <button
-                type="button"
-                className="launcher-toggle"
-                aria-expanded={drawerOpen}
-                aria-label="Show the panels launcher"
-                onClick={() => dispatch(launcherDrawerChanged(true))}
-              >
-                <span aria-hidden="true">☰</span>
-                <span>Panels</span>
-              </button>
+              <>
+                <div
+                  className="launcher-edge-reveal"
+                  aria-hidden="true"
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === "mouse") dispatch(launcherDrawerChanged(true));
+                  }}
+                />
+                <button
+                  type="button"
+                  className="launcher-toggle"
+                  aria-expanded={drawerOpen}
+                  aria-label="Show the panels launcher"
+                  onClick={() => dispatch(launcherDrawerChanged(true))}
+                >
+                  <span aria-hidden="true">☰</span>
+                  <span>Panels</span>
+                </button>
+              </>
             )}
             {drawerOpen && (
               <>

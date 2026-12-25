@@ -12,6 +12,7 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  askPanelContextInfos,
   executeDirective,
   openPanelInfos,
   registerPanelHandle,
@@ -104,14 +105,32 @@ describe("openPanelInfos — the context the shell sends", () => {
     );
     expect(infos[0]).toEqual({
       panelId: "view-mvc-contacts", title: "Contacts POC", panelKey: "mvc-contacts",
-      entityKey: "contacts", recordId: null, active: false,
+      entityKey: "contacts", recordId: null, active: false, open: true,
     });
     expect(infos[1]).toEqual({
       panelId: "mvc-contact-edit-7", title: "Elena Brooks", panelKey: "mvc-contact-edit",
-      entityKey: "contacts", recordId: 7, active: true,
+      entityKey: "contacts", recordId: 7, active: true, open: true,
     });
     expect(infos[2].active).toBe(false);
     expect(infos[2].recordId).toBeNull();
+  });
+
+  test("Ask itself is excluded and closed registered charts are marked available", () => {
+    const infos = askPanelContextInfos(
+      [
+        { id: "view-mvc-entries", title: "Entries", panelId: "mvc-master", recordKind: "entries" },
+        { id: "view-ask", title: "Ask", panelId: "ask" },
+      ],
+      "view-ask",
+      "view-mvc-entries",
+    );
+    expect(infos.some((p) => p.panelId === "view-ask")).toBe(false);
+    expect(infos.find((p) => p.panelId === "view-mvc-entries")?.active).toBe(true);
+    expect(infos.find((p) => p.panelId === "view-ledger-chart")).toMatchObject({
+      title: "Ledger Chart",
+      open: false,
+      active: false,
+    });
   });
 
   test("postAsk carries the panels context in the request body", async () => {
@@ -131,7 +150,7 @@ describe("openPanelInfos — the context the shell sends", () => {
       ],
     });
     expect((body as { panels: unknown[] }).panels).toEqual([
-      { panelId: "mvc-contact-edit-7", title: "Elena Brooks", panelKey: "mvc-contact-edit", entityKey: "contacts", recordId: 7, active: true },
+      { panelId: "mvc-contact-edit-7", title: "Elena Brooks", panelKey: "mvc-contact-edit", entityKey: "contacts", recordId: 7, active: true, open: true },
     ]);
   });
 });

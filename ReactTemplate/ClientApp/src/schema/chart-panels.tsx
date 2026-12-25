@@ -120,7 +120,7 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
   const conditions: QueryCondition[] = settings.conditions;
   const view = panelSettingsView(settings, "chart");
   const monthFilter = settings.monthFilter;
-  const [queryOpen, setQueryOpen] = useState(false);
+  const [queryOpen, setQueryOpen] = useState(true);
 
   const load = useCallback(async () => {
     if (!spec || !entity) return;

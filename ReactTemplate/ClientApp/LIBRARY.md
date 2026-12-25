@@ -1,7 +1,7 @@
 # PanelHost Library — boundary, inclusion, upgrade
 
-**Library version: 0.2.0** (Dec 24, 2026 — the Ask layer; 0.1.0 was the
-MVC panel host + manifest). The version constant also lives in code:
+**Library version: 0.7.2** (Dec 25, 2026 — panel interaction, chart
+filter visibility, and Ask chart routing). The version constant also lives in code:
 `PANELHOST_LIBRARY_VERSION` in `src/agent/ask-core.ts`.
 
 ## Repository layout (Dec 24, 2026 — the ClientApp restructure)

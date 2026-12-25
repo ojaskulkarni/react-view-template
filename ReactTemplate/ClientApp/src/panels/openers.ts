@@ -28,7 +28,7 @@ import {
   SHELL_CATEGORY_LABELS,
 } from "./shell-visibility";
 import { libraryLog } from "../store/log";
-import { registryPanel } from "../store/layoutSlice";
+import { PANEL_REGISTRY, registryPanel } from "../store/layoutSlice";
 import { communicationBusinessSelected, workflowBusinessSelected } from "../store/uiSlice";
 import type { AppDispatch } from "../store/store";
 
@@ -53,7 +53,7 @@ function open(descriptor: ViewPanelDescriptor): void {
 
 /** Open (or focus) one of the registered hosted panels. */
 export function openRegisteredPanel(panelId: string): void {
-  const descriptor = registryPanel(panelId);
+  const descriptor = registryPanel(panelId) ?? PANEL_REGISTRY.find((p) => p.id === panelId);
   if (descriptor) open(descriptor);
 }
 
@@ -73,10 +73,21 @@ export const ASK_PANEL_DESCRIPTOR: ViewPanelDescriptor = {
   floating: true,
 };
 
+let askContextPanelId: string | null = null;
+
+/** The panel that was active immediately before Ask opened. Ask is
+ * a floating window, so its own activation must not replace the
+ * user's working panel as the target for contextual requests. */
+export function activeAskContextPanelId(): string | null {
+  return askContextPanelId;
+}
+
 /** Open (or focus) the floating Ask panel — the floating Ask
  * button's action. Focus-or-create by the deterministic id:
  * clicking the button with Ask already open focuses it. */
 export function openAskPanel(): void {
+  const active = facadeRef.current?.activePanelId?.();
+  if (active && active !== ASK_PANEL_DESCRIPTOR.id) askContextPanelId = active;
   open(ASK_PANEL_DESCRIPTOR);
 }
 
