@@ -61,6 +61,24 @@
 // This file is EXISTING/EXTENDED — the POC bodies' fragment
 // contract (delegation, antiforgery, HX-Trigger outcomes) is
 // unchanged.
+//
+// FIXED Dec 24, 2026 (the view.ojas.here Loading… bug): loads
+// run through mvc-core's fetchPanelFragment (a non-fragment
+// body — a static host's index.html fallback — is a failure,
+// not content), and the master body's catch now settles its
+// panel-data entry with panelLoadFailed: previously a failed
+// load left the entry in "loading", so the processing overlay
+// spun forever on top of the rendered error state.
+//
+// MERGED Dec 24, 2026 (GitHub Copilot's PC-clone changes,
+// ported onto the spinner fix above): fragment HTML is
+// sanitized with DOMPurify before injection (sanitizeFragment
+// below — scripts, event handlers, and style tags/attributes
+// never reach the DOM), and the edit body's submit guards the
+// form action's origin: the action resolves against the MVC
+// base (or the shell's own origin when the base is the
+// same-origin default) and the submit refuses to post anywhere
+// else.
 
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import DOMPurify from "dompurify";
@@ -68,12 +86,16 @@ import type { BodyProps } from "./bodies";
 import { facadeRef, setPanelDirty } from "./facade";
 import { openMvcEntityEdit } from "./openers";
 import {
+  fetchPanelFragment,
   handleMvcUnauthorized,
+  isPanelFragmentHtml,
+  mvcBaseLabel,
   mvcBaseUrl,
   mvcEntityEditUrl,
   mvcEntityFor,
   mvcEntityMasterUrl,
   notifyMvcChanged,
+  PanelFragmentError,
   panelSaveOutcomeFor,
   subscribeMvcChanged,
 } from "./mvc-core";
@@ -95,6 +117,13 @@ import { panelStatusText, selectPanelStatus } from "../store/refreshQueueSlice";
 
 const PANEL_HEADERS = { "X-Panel": "1" } as const;
 
+/** Sanitize a server fragment before it is injected (Copilot,
+ * Dec 24, 2026): the HTML profile only, with style tags and
+ * style attributes forbidden on top of DOMPurify's defaults
+ * (which already strip scripts and event-handler attributes).
+ * Fragments are first-party server markup, but they render
+ * record data — this keeps a hostile or malformed record from
+ * turning a panel into script. */
 function sanitizeFragment(html: string): string {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
@@ -103,13 +132,12 @@ function sanitizeFragment(html: string): string {
   });
 }
 
-async function fetchFragment(url: string): Promise<Response> {
-  const res = await fetch(url, { headers: PANEL_HEADERS, credentials: "include" });
-  // The access gate: a 401 routes the user to sign-in instead of
-  // the caller rendering a broken panel from an empty body.
-  handleMvcUnauthorized(res.status);
-  return res;
-}
+// Fragment loads go through mvc-core's fetchPanelFragment: it
+// routes a 401 to sign-in, refuses non-OK statuses, and
+// refuses a body that is not a fragment (a static host's SPA
+// fallback answering the fragment path with the shell's own
+// index.html) — every failure reaches the bodies' catch, which
+// settles the panel's loading flag and shows the error state.
 
 /** The per-panel PROCESSING indicator (Dec 24, 2026): an overlay
  * on top of the panel, shown while the panel's Redux loading
@@ -193,6 +221,7 @@ export function MvcMasterBody(props: BodyProps): ReactElement {
     async (query: string) => {
       queryRef.current = query;
       setError(null);
+      let key: string | null = null;
       try {
         // Discover the panel manifest first (fetched once, then
         // cached; a failed fetch leaves the built-in fallback in
@@ -206,7 +235,7 @@ export function MvcMasterBody(props: BodyProps): ReactElement {
         // No record cap (Dec 24, 2026 correction): the master
         // fetches the complete result set — no take parameter.
         const url = mvcEntityMasterUrl(base, resolved, query);
-        const key = panelCacheKey(props.panelId, url);
+        key = panelCacheKey(props.panelId, url);
         // Serve from state: a ready cache entry IS the panel's
         // data — no fetch, no loading flag, no indicator.
         const cached = selectPanelEntry(store.getState(), key);
@@ -216,19 +245,23 @@ export function MvcMasterBody(props: BodyProps): ReactElement {
           return;
         }
         dispatch(panelLoadStarted({ key, url, entityKey: resolved.key }));
-        const res = await fetchFragment(url);
-        if (!res.ok) throw new Error(`The MVC app answered ${res.status}.`);
-        const text = await res.text();
+        const text = await fetchPanelFragment(url);
         dispatch(panelLoadSucceeded({ key, html: text }));
         setHtml(text);
         setStatus("ready");
       } catch (e) {
+        // The load is over either way: settle the started entry,
+        // or the processing overlay (which reads the entry's
+        // loading flag) spins forever on top of the error state
+        // — the Dec 24, 2026 view.ojas.here bug, where the error
+        // line rendered and Loading… never cleared.
+        if (key) dispatch(panelLoadFailed({ key }));
         const message = e instanceof Error ? e.message : "unknown error";
         libraryLog("error", `Fragment load failed for panel ${props.panelId} (${entityRef.current?.title ?? "panel"} master): ${message}.`);
         setStatus("error");
         setError(
           e instanceof Error
-            ? `Could not load the ${entityRef.current?.title ?? "panel"} form (${e.message}). Is the ReactTemplate MVC app running at ${base}?`
+            ? `Could not load the ${entityRef.current?.title ?? "panel"} form (${e.message}). Is the ReactTemplate MVC app running at ${mvcBaseLabel(base)}?`
             : "Could not load the form.",
         );
       }
@@ -371,20 +404,19 @@ export function MvcEditBody(props: BodyProps): ReactElement {
         return;
       }
       dispatch(panelLoadStarted({ key, url, entityKey: entity.key }));
-      const res = await fetchFragment(url);
-      if (res.status === 404) {
-        dispatch(panelLoadFailed({ key }));
-        libraryLog("error", `Fragment load failed for panel ${props.panelId}: record ${recordId} no longer exists (404 from ${url}).`);
-        setStatus("gone");
-        return;
-      }
-      if (!res.ok) throw new Error(`The MVC app answered ${res.status}.`);
-      const text = await res.text();
+      const text = await fetchPanelFragment(url);
       dispatch(panelLoadSucceeded({ key, html: text }));
       setHtml(text);
       setStatus("ready");
     } catch (e) {
       if (cacheKeyRef.current) dispatch(panelLoadFailed({ key: cacheKeyRef.current }));
+      // A 404 means the record is gone (a restored panel for a
+      // since-deleted record) — its own state, not an error.
+      if (e instanceof PanelFragmentError && e.status === 404) {
+        libraryLog("error", `Fragment load failed for panel ${props.panelId}: record ${recordId} no longer exists (404).`);
+        setStatus("gone");
+        return;
+      }
       libraryLog("error", `Fragment load failed for panel ${props.panelId} (edit form): ${e instanceof Error ? e.message : "unknown error"}.`);
       setStatus("error");
       setError(e instanceof Error ? e.message : "Could not load the edit form.");
@@ -463,6 +495,11 @@ export function MvcEditBody(props: BodyProps): ReactElement {
       // The save is a genuine load: the processing indicator
       // rides the panel's loading flag while it is in flight.
       const key = cacheKeyRef.current;
+      // The form action must stay on the MVC app origin
+      // (Copilot, Dec 24, 2026): resolve it against the MVC
+      // base — or, when the base is the same-origin default
+      // (""), against the shell's own origin — and refuse the
+      // submit if the resolved URL points anywhere else.
       const appBase = base || window.location.origin;
       const actionUrl = new URL(actionAttr, `${appBase.replace(/\/+$/, "")}/`);
       if (actionUrl.origin !== new URL(appBase).origin) {
@@ -492,8 +529,15 @@ export function MvcEditBody(props: BodyProps): ReactElement {
       }
       // The form again — validation errors ride in the fragment.
       // The returned fragment becomes the panel's cached state,
-      // and an Ask-driven save hears the errors structured.
+      // and an Ask-driven save hears the errors structured. A
+      // body that is not a fragment (a static host's fallback
+      // page) is a failed save, never injected content.
       const text = await res.text();
+      if (!isPanelFragmentHtml(text)) {
+        throw new PanelFragmentError(
+          "the answer was a full page, not a panel fragment (no MVC app is serving panel fragments at this address)",
+        );
+      }
       if (key) dispatch(panelLoadSucceeded({ key, html: text }));
       setHtml(text);
       setStatus("ready");
@@ -527,7 +571,7 @@ export function MvcEditBody(props: BodyProps): ReactElement {
       )}
       {status === "error" && (
         <PanelErrorState
-          message={`Could not load or save the edit form${error ? ` (${error})` : ""}. Is the ReactTemplate MVC app running at ${base}?`}
+          message={`Could not load or save the edit form${error ? ` (${error})` : ""}. Is the ReactTemplate MVC app running at ${mvcBaseLabel(base)}?`}
           onRetry={() => void load()}
         />
       )}

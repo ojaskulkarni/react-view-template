@@ -132,9 +132,25 @@ let socket: WebSocket | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let stopped = true;
 
-/** The push endpoint for an MVC base URL (http→ws, https→wss). */
-export function panelEventsUrl(base: string = mvcBaseUrl()): string {
-  return `${base.replace(/^http/, "ws")}/Panels/Events`;
+/** The push endpoint for an MVC base URL (http→ws, https→wss).
+ * A same-origin (relative) base has no scheme or host of its
+ * own, and a WebSocket URL must be absolute — so the scheme
+ * (wss on an https page, ws otherwise) and the host come from
+ * the page's own location. `loc` is injectable for tests; in
+ * the browser it defaults to window.location. */
+export function panelEventsUrl(
+  base: string = mvcBaseUrl(),
+  loc?: { protocol: string; host: string },
+): string {
+  if (/^https?:\/\//i.test(base)) {
+    return `${base.replace(/^http/, "ws")}/Panels/Events`;
+  }
+  const here = loc ?? (typeof window !== "undefined" ? window.location : undefined);
+  if (here) {
+    const scheme = here.protocol === "https:" ? "wss:" : "ws:";
+    return `${scheme}//${here.host}${base}/Panels/Events`;
+  }
+  return `${base}/Panels/Events`;
 }
 
 /** Open the push channel (idempotent). Called once at shell

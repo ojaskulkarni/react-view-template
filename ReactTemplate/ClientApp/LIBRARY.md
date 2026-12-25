@@ -174,21 +174,28 @@ verify the artifact's contents before publishing.
 1. **Separate shell (development arrangement).** The React
    shell runs on its own dev server (Vite, :5173) and fetches
    fragments cross-origin from the MVC app (:5180) under the
-   dev CORS policy. `VITE_MVC_BASE_URL` names the MVC origin.
+   dev CORS policy. `VITE_MVC_BASE_URL` names the MVC origin;
+   unset, the dev server defaults to `http://localhost:5180`.
    This is the reference host's working arrangement.
 2. **In-MVC hosting (same-origin, THE production deployment
    arrangement).** The MVC project deploys the React app — not
    the other way around: build the shell (`npm run build`),
    copy `dist/` into the MVC project's `wwwroot/`, and publish
-   the MVC project ONCE; the single publish carries both. Set
-   `VITE_MVC_BASE_URL` to the app's own origin (or empty for
-   relative URLs) at shell build time; drop the dev CORS policy
+   the MVC project ONCE; the single publish carries both. A
+   production build defaults to same-origin when
+   `VITE_MVC_BASE_URL` is unset (setting it to the app's own
+   origin, or empty for relative URLs, at shell build time
+   remains supported and equivalent); drop the dev CORS policy
    (same-origin needs none); the antiforgery cookie flows
    without cross-origin credential handling. The manifest
    spec's same-origin arrangement is this one.
 
 Both arrangements run the identical library code — only the
-base URL and the CORS policy differ.
+base URL and the CORS policy differ. The base-URL default is
+build-dependent on purpose (Dec 24, 2026 fix): the dev-server
+default (`http://localhost:5180`) must never leak into a
+production bundle, where it would point every visitor's
+browser at the visitor's own machine.
 
 ## Include the library in an existing project
 
@@ -225,9 +232,10 @@ base URL and the CORS policy differ.
    manifest + contract + Ask (stub) endpoints, click through one
    create flow.
 7. Deploy the production arrangement: build the shell, copy
-   `dist/` into the MVC project's `wwwroot/`, set
-   `VITE_MVC_BASE_URL` to the app's own origin (or empty) when
-   building the shell, remove the dev CORS policy, and publish
+   `dist/` into the MVC project's `wwwroot/` (the production
+   build defaults to same-origin; `VITE_MVC_BASE_URL` may
+   still name the app's own origin, or empty, explicitly),
+   remove the dev CORS policy, and publish
    the MVC project once — it carries the React app with it.
    The delivered artifact contains no `node_modules`
    (packaging rule, above).

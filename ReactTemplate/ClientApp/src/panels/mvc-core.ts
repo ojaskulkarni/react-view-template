@@ -33,14 +33,42 @@ export const MVC_MASTER_PANEL_KEY = "mvc-master";
 /** The generic edit panel's hosted-view key. */
 export const MVC_EDIT_PANEL_KEY = "mvc-edit";
 
-/** Where the ReactTemplate MVC app runs. A host that serves the
- * shell and the MVC app from one origin sets VITE_MVC_BASE_URL to
- * "" (same-origin relative fetches); the default is the POC's
- * standalone dev address. */
+/** Where the ReactTemplate MVC app runs, resolved from the
+ * build-time environment. An explicit VITE_MVC_BASE_URL always
+ * wins — a host that serves the shell and the MVC app from one
+ * origin sets it to "" (same-origin relative fetches), and a
+ * trailing slash never survives. Unset, the default depends on
+ * the build: the Vite DEV SERVER defaults to the POC's
+ * standalone dev address (http://localhost:5180, the
+ * `dotnet run` origin the shell on :5173 talks to), while a
+ * PRODUCTION build defaults to same-origin (""). A deployed
+ * shell must never fall back to localhost: that address is the
+ * VISITOR's own machine, so every MVC call is refused and the
+ * panels spin on Loading… — the Dec 24, 2026 view.ojas.here
+ * bug, where the Azure build (no VITE_MVC_BASE_URL set) baked
+ * the dev default into the production bundle. */
+export function resolveMvcBaseUrl(env: {
+  VITE_MVC_BASE_URL?: string;
+  DEV?: boolean;
+}): string {
+  if (typeof env.VITE_MVC_BASE_URL === "string") {
+    return env.VITE_MVC_BASE_URL.replace(/\/+$/, "");
+  }
+  return env.DEV ? "http://localhost:5180" : "";
+}
+
 export function mvcBaseUrl(): string {
-  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
-  const fromEnv = env?.VITE_MVC_BASE_URL;
-  return (fromEnv ?? "http://localhost:5180").replace(/\/+$/, "");
+  const env = (import.meta as { env?: Record<string, string | boolean | undefined> }).env;
+  return resolveMvcBaseUrl({
+    VITE_MVC_BASE_URL: env?.VITE_MVC_BASE_URL as string | undefined,
+    DEV: env?.DEV as boolean | undefined,
+  });
+}
+
+/** How a base reads in a user-facing message: a same-origin
+ * base is "this origin", never a blank after "running at". */
+export function mvcBaseLabel(base: string): string {
+  return base === "" ? "this origin" : base;
 }
 
 // ------------------------------------------- signed-out routing
@@ -84,6 +112,70 @@ export function handleMvcUnauthorized(status: number, base: string = mvcBaseUrl(
   if (unauthorizedHandler) unauthorizedHandler(url);
   else if (typeof window !== "undefined") window.location.assign(url);
   return true;
+}
+
+// ------------------------------------------------- fragments
+// What a panel-fragment response must look like, and the one
+// fetch that enforces it. Fragments are PARTIALS by contract:
+// markup with no document wrapper. A same-origin static host
+// answers an unknown path with the shell's own index.html (the
+// SPA fallback) and a 200 — without this check the panel would
+// inject the whole shell page as its fragment, and an empty
+// 200 would render as a blank panel. Either reads as a load
+// FAILURE here, so the panel lands on its error state.
+
+/** Whether a response body is a panel fragment: non-empty
+ * markup that is not a full HTML document (no doctype, no
+ * <html> element near the start). */
+export function isPanelFragmentHtml(html: string): boolean {
+  const text = html.trimStart();
+  if (text === "") return false;
+  const head = text.slice(0, 1024).toLowerCase();
+  return !head.startsWith("<!doctype") && !head.includes("<html");
+}
+
+/** The refusal of a fragment fetch: the HTTP status rides
+ * along when there is one, so a caller can special-case a
+ * status (the edit body's 404 = the record is gone) without
+ * parsing the message. */
+export class PanelFragmentError extends Error {
+  readonly status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "PanelFragmentError";
+    this.status = status;
+  }
+}
+
+/** Fetch one panel fragment and return its HTML. Throws
+ * PanelFragmentError (or the fetcher's own error) on ANY
+ * failure: a refused/unreachable fetch, a non-OK status, or a
+ * body that is not a fragment. A 401 is routed to sign-in
+ * first (handleMvcUnauthorized), like every MVC fetch path.
+ * The caller owns the panel-data dispatches around the call:
+ * panelLoadStarted before, panelLoadSucceeded on the returned
+ * HTML, panelLoadFailed on a throw — a throw must ALWAYS pair
+ * with panelLoadFailed, or the panel's processing indicator
+ * spins forever over its error state. */
+export async function fetchPanelFragment(
+  url: string,
+  fetcher: typeof fetch = fetch,
+): Promise<string> {
+  const res = await fetcher(url, {
+    headers: { "X-Panel": "1" },
+    credentials: "include",
+  });
+  handleMvcUnauthorized(res.status);
+  if (!res.ok) {
+    throw new PanelFragmentError(`The MVC app answered ${res.status}.`, res.status);
+  }
+  const text = await res.text();
+  if (!isPanelFragmentHtml(text)) {
+    throw new PanelFragmentError(
+      "the answer was a full page, not a panel fragment (no MVC app is serving panel fragments at this address)",
+    );
+  }
+  return text;
 }
 
 /** The entity the builders resolve through: the manifest's
