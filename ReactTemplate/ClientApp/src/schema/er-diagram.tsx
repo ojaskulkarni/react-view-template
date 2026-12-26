@@ -22,6 +22,7 @@
 
 import { useMemo, useState, type ReactElement } from "react";
 import { DirectEntityBody } from "./direct-entity";
+import { directEntityPanelId } from "./direct-entity-core";
 import { getEntitySchema } from "./entity-schema";
 import { buildNeighborhood, searchEntities, type ErNode } from "./er-diagram-core";
 import { openSchemaEntity } from "./schema-openers";
@@ -192,6 +193,7 @@ export function ErDiagramBody(): ReactElement {
           <DirectEntityBody
             key={selectedKey}
             dataViewOnly
+            settingsKey={directEntityPanelId(selectedKey, null)}
             panelId="view-er-diagram"
             descriptor={{ id: `er-diagram-data-${selectedKey}`, kind: "panel", title: `Entity data: ${selectedKey}`, panelId: "direct-entity", recordKind: selectedKey }}
           />

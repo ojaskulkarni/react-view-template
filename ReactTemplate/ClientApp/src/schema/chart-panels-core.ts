@@ -20,7 +20,8 @@
 //
 // NEW file (Dec 24, 2026).
 
-import type { ChartSegment } from "./charts";
+import { numericValue, type ChartSegment } from "./charts";
+export { numericValue } from "./charts";
 import { isNumericType } from "./entity-mapping";
 import type { SchemaField } from "./entity-schema";
 
@@ -129,21 +130,6 @@ export function monthKeyOf(value: unknown): string | null {
     return Number.isNaN(parsed.getTime()) ? null : monthKeyOf(parsed);
   }
   return null;
-}
-
-/** A numeric field's value on a row: numbers pass through,
- * numeric strings coerce, blank / non-numeric counts as 0 for
- * a SUM (an absent adjustment is genuinely no adjustment —
- * unlike pointSeries, which skips half-known points because a
- * scatter would lie; a monthly total with a missing component
- * is still the total of what is there). */
-export function numericValue(value: unknown): number {
-  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
-  if (typeof value === "string" && value.trim() !== "") {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : 0;
-  }
-  return 0;
 }
 
 /** Sum rows into monthly segments under a spec: bucket by the

@@ -22,24 +22,12 @@
 //   5. serialize / restore wrap api.toJSON() / api.fromJSON() in
 //      the engine envelope (serializeDockviewLayout /
 //      parseDockviewLayout).
-//   6. Header chrome renders PANEL_HEADER_ACTIONS' framework pair
-//      (maximize / close) in the framework's header-action slot,
-//      driven through the framework — grid groups through the
-//      group api's maximize; floating groups (which the framework
-//      cannot maximize) through the engine's own geometry pair.
-//      Panel content carries no title bar of its own
-//      (viewPanelHeaderCount = 1). The template's spec'd chrome is
-//      maximize + close ONLY; the engine's library actions (back,
-//      dock, refresh, …) get their buttons when their behaviors
-//      land with the step-4 panels. One has landed: the Back
-//      button (PanelHeaderActions below) — 0.6.0 seated it in
-//      the docked panel's header actions in SINGLE mode only;
-//      0.7.0 (Dec 25, 2026) makes it the panel-level control
-//      Ojas directed ("on panel where applicable, not in
-//      layout"): every docked group in every mode carries it
-//      (the engine's panelHeaderBackApplies), and the
-//      launcher's own Back is gone — one Back, on the panel,
-//      driving the same persisted history.
+//   6. Header chrome renders capability-aware panel actions in
+//      Dockview's header slot. Dock / undock use the framework API;
+//      query, refresh, and export use the active body's registered
+//      callbacks. The compact overflow keeps mobile headers usable.
+//      Back applies to docked panels; Ask remains a separate floating
+//      utility with no workspace actions or panel-history Back.
 //   7. Desktop-area geometry is MEASURED (the surface element's
 //      bounding box, re-measured on resize); a ResizeObserver
 //      drives remaximizedRequest while a floating-maximize
@@ -81,9 +69,9 @@ import {
   type IDockviewPanelHeaderProps,
   type SerializedDockview,
 } from "dockview-react";
+import { createPortal } from "react-dom";
 import {
   PANEL_ENGINE,
-  PANEL_HEADER_ACTIONS,
   bringPanelToFront,
   cascadeFloatingGroupsInArea,
   desktopSpaceGeometry,
@@ -98,7 +86,9 @@ import {
   resolveDockedPanelReference,
   panelIdsForCloseDocked,
   panelIdsForCloseOthers,
-  panelHeaderBackApplies,
+  panelHeaderActionsFor,
+  panelSwitchShortcutDirection,
+  nextWorkspacePanelId,
   panelIdsToCloseForSingleOpen,
   parseDockviewLayout,
   remaximizedRequest,
@@ -112,10 +102,16 @@ import {
   type FloatingGeometry,
   type FloatingMaximizeSession,
   type PanelEngineFacade,
+  type PanelHeaderAction,
   type ViewPanelDescriptor,
 } from "./engine";
 import { ViewPanel, type ViewPanelParams } from "./ViewPanel";
-import { facadeRef as sharedFacadeRef, isPanelDirty, setPanelDirty } from "./facade";
+import {
+  facadeRef as sharedFacadeRef,
+  isPanelDirty,
+  setPanelDirty,
+  subscribePanelDirty,
+} from "./facade";
 import {
   PANEL_REGISTRY,
   layoutChanged,
@@ -132,6 +128,11 @@ import {
 import { libraryLog } from "../store/log";
 import { store, useAppDispatch, useAppSelector } from "../store/store";
 import { tabTintClassForPanel } from "../agent/ask-core";
+import {
+  invokePanelToolbarAction,
+  panelHandle,
+  subscribePanelHandles,
+} from "../agent/ask-panels";
 
 // ------------------------------------------------------------ runtime
 // The live binding's shared state, reached by the header-action
@@ -146,6 +147,9 @@ interface BindingRuntime {
    * groups, the engine geometry pair for floating groups. */
   toggleMaximize: (panelId: string) => void;
   isMaximized: (panelId: string) => boolean;
+  canDockPanel: (panelId: string) => boolean;
+  dockPanel: (panelId: string, position: "left" | "right") => boolean;
+  undockPanel: (panelId: string) => boolean;
   /** Subscribe to floating-maximize session changes (the header
    * button's label depends on them). Returns the unsubscribe. */
   subscribeMaximize: (listener: () => void) => () => void;
@@ -160,6 +164,13 @@ let runtime: BindingRuntime | null = null;
 
 function PanelHeaderActions(props: IDockviewHeaderActionsProps): ReactElement {
   const [, setTick] = useState(0);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const actionsRootRef = useRef<HTMLDivElement | null>(null);
+  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [menuPosition, setMenuPosition] = useState({ top: 8, left: 8, maxHeight: 320 });
   const force = () => setTick((t) => t + 1);
   // Re-render when this group's active panel changes, when a grid
   // group maximizes/un-maximizes, and when a floating-maximize
@@ -167,7 +178,11 @@ function PanelHeaderActions(props: IDockviewHeaderActionsProps): ReactElement {
   useEffect(() => {
     const disposables: { dispose?: () => void }[] = [];
     try {
-      disposables.push(props.group.api.onDidActivePanelChange(() => force()));
+      disposables.push(props.group.api.onDidActivePanelChange(() => {
+        setActionsOpen(false);
+        setActionError(null);
+        force();
+      }));
     } catch {
       /* event unavailable — the button state refreshes on clicks */
     }
@@ -196,31 +211,38 @@ function PanelHeaderActions(props: IDockviewHeaderActionsProps): ReactElement {
   const activePanel: IDockviewPanel | undefined = props.group.activePanel;
   const panelId = activePanel?.id;
   const rt = runtime;
+  const handle = useSyncExternalStore(
+    subscribePanelHandles,
+    () => panelId ? panelHandle(panelId) ?? null : null,
+    () => null,
+  );
+  const panelDirty = useSyncExternalStore(
+    subscribePanelDirty,
+    () => panelId ? isPanelDirty(panelId) : false,
+    () => false,
+  );
   const maximized = panelId && rt ? rt.isMaximized(panelId) : false;
-
-  // The panel Back button (Dec 25, 2026, PanelHost 0.6.0;
-  // placement generalized 0.7.0): the open panel's own
-  // toolbar — this header-action slot — carries a Back button
-  // beside the maximize/close pair. 0.6.0 seated it in single
-  // mode only, with a second Back in the launcher; 0.7.0
-  // follows Ojas's placement rule ("back button will be on
-  // panel where applicable, not in layout"): the button
-  // renders for every DOCKED group in every layout mode —
-  // the engine's panelHeaderBackApplies decides from the
-  // panel's location alone, so floating groups (the Ask
-  // panel, exempt from the history) render the framework
-  // pair alone — and the launcher's Back is removed. One
-  // Back, on the panel. The store is read through
-  // useSyncExternalStore, the tab component's channel —
-  // Dockview renders these actions through its own portal,
-  // outside the app's React tree. Disabled with nowhere to
-  // go back to — the semantics the launcher's button had.
   const backTargetId = useSyncExternalStore(
     (cb) => store.subscribe(cb),
     () => selectBackTarget(store.getState())?.id ?? "",
   );
-  const showBack = panelHeaderBackApplies(activePanel?.api.location.type ?? "");
-  const backTarget = showBack ? selectBackTarget(store.getState()) : null;
+  const backTarget = backTargetId ? selectBackTarget(store.getState()) : null;
+  const locationType = activePanel?.api.location.type ?? "";
+  const isAskPanel = panelId === "view-ask";
+  const hasDockNeighbor = Boolean(panelId && rt?.canDockPanel(panelId));
+  const actions = panelHeaderActionsFor({
+    locationType,
+    isAskPanel,
+    hasDockNeighbor,
+    hasBackTarget: Boolean(backTargetId),
+    hasQuery: Boolean(handle?.openQuery),
+    hasRefresh: Boolean(handle?.refresh),
+    hasExport: Boolean(handle?.exportData && handle.exportFormats?.includes("xlsx")),
+  });
+  const menuActions = actions.filter(
+    (action) => action.action !== "back" && action.action !== "maximize" && action.action !== "close",
+  );
+  const title = activePanel?.title ?? "panel";
   const goBack = () => {
     if (!rt) return;
     // Read the target fresh at click time, then the history
@@ -238,9 +260,101 @@ function PanelHeaderActions(props: IDockviewHeaderActionsProps): ReactElement {
     force();
   };
 
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !actionsRootRef.current?.contains(event.target) &&
+        !actionsMenuRef.current?.contains(event.target)
+      ) {
+        setActionsOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [actionsOpen]);
+
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const frame = requestAnimationFrame(() => {
+      actionsMenuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    });
+    const closeForViewportChange = () => setActionsOpen(false);
+    window.addEventListener("resize", closeForViewportChange);
+    window.addEventListener("scroll", closeForViewportChange, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", closeForViewportChange);
+      window.removeEventListener("scroll", closeForViewportChange, true);
+    };
+  }, [actionsOpen, panelId]);
+
+  const toggleActionsMenu = () => {
+    if (actionsOpen) {
+      setActionsOpen(false);
+      return;
+    }
+    const rect = moreButtonRef.current?.getBoundingClientRect();
+    if (rect) {
+      const menuWidth = 210;
+      const maxHeight = Math.max(0, Math.min(360, window.innerHeight - 16));
+      const estimatedHeight = Math.min(maxHeight, menuActions.length * 34 + 8);
+      const below = rect.bottom + 4;
+      const top = below + estimatedHeight <= window.innerHeight - 8
+        ? below
+        : Math.max(8, rect.top - estimatedHeight - 4);
+      const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+      setMenuPosition({ top, left, maxHeight });
+    }
+    setActionsOpen(true);
+  };
+
+  const actionGlyph = (action: PanelHeaderAction["action"]): string => {
+    switch (action) {
+      case "dockLeft": return "←";
+      case "dockRight": return "→";
+      case "undock": return "↗";
+      case "editQuery": return "⌕";
+      case "refresh": return "↻";
+      case "export": return "↓";
+      default: return "";
+    }
+  };
+
+  const runPanelAction = async (action: PanelHeaderAction["action"]) => {
+    if (!panelId || !rt) return;
+    setBusyAction(action);
+    setActionError(null);
+    try {
+      let performed: boolean;
+      if (action === "dockLeft" || action === "dockRight") {
+        performed = rt.dockPanel(panelId, action === "dockLeft" ? "left" : "right");
+      } else if (action === "undock") {
+        performed = rt.undockPanel(panelId);
+      } else if (action === "editQuery" || action === "refresh" || action === "export") {
+        if (action === "refresh" && isPanelDirty(panelId)) {
+          throw new Error("Save or cancel the unsaved edit before refreshing.");
+        }
+        performed = await invokePanelToolbarAction(panelId, action, "xlsx");
+      } else {
+        performed = false;
+      }
+      if (!performed) throw new Error("This action is no longer available for the selected panel.");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "unknown error";
+      libraryLog("error", `Panel ${action} failed for ${panelId}: ${message}.`);
+      setActionError(`${action} failed: ${message}`);
+    } finally {
+      setBusyAction(null);
+      setActionsOpen(false);
+      requestAnimationFrame(() => moreButtonRef.current?.focus());
+    }
+  };
+
   return (
-    <div className="rvt-header-actions">
-      {showBack && (
+    <div className="rvt-header-actions" ref={actionsRootRef}>
+      {actions.some((action) => action.action === "back") && (
         <button
           type="button"
           className="rvt-header-back"
@@ -249,43 +363,89 @@ function PanelHeaderActions(props: IDockviewHeaderActionsProps): ReactElement {
           disabled={!backTargetId || !rt}
           onClick={goBack}
         >
-          ← Back
+          ←
         </button>
       )}
-      {PANEL_HEADER_ACTIONS.filter((a) => a.providedBy === "framework").map((a) => {
-        if (a.action === "maximize") {
-          return (
-            <button
-              key={a.action}
-              type="button"
-              title={a.label}
-              aria-label={a.label}
-              disabled={!panelId || !rt}
-              onClick={() => {
-                if (panelId && rt) rt.toggleMaximize(panelId);
-                force();
+      {menuActions.length > 0 && (
+        <div className="rvt-header-menu">
+          <button
+            ref={moreButtonRef}
+            type="button"
+            aria-label={`More actions for ${title}`}
+            title={`More actions for ${title}`}
+            aria-expanded={actionsOpen}
+            aria-controls={`rvt-panel-actions-${panelId}`}
+            onClick={toggleActionsMenu}
+          >
+            ⋯
+          </button>
+          {actionsOpen && typeof document !== "undefined" && createPortal(
+            <div
+              ref={actionsMenuRef}
+              id={`rvt-panel-actions-${panelId}`}
+              className="rvt-header-menu-items"
+              role="group"
+              aria-label={`Actions for ${title}`}
+              style={{ top: menuPosition.top, left: menuPosition.left, maxHeight: `${menuPosition.maxHeight}px` }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setActionsOpen(false);
+                  requestAnimationFrame(() => moreButtonRef.current?.focus());
+                }
               }}
             >
-              {maximized ? "❐" : "▢"}
-            </button>
-          );
-        }
-        // a.action === "close" — the one close path.
-        return (
-          <button
-            key={a.action}
-            type="button"
-            title={a.label}
-            aria-label={a.label}
-            disabled={!panelId || !rt}
-            onClick={() => {
-              if (panelId && rt) rt.facade.closePanel(panelId);
-            }}
-          >
-            ✕
-          </button>
-        );
-      })}
+              {menuActions.map((action) => {
+                const dirtyRefresh = action.action === "refresh" && panelDirty;
+                const actionTitle = dirtyRefresh
+                  ? "Save or cancel the unsaved edit before refreshing"
+                  : action.action === "export"
+                    ? "Export all rows matching the active filters to Excel"
+                    : action.label;
+                return (
+                  <button
+                    key={action.action}
+                    type="button"
+                    title={actionTitle}
+                    aria-label={`${action.label} ${title}`}
+                    disabled={!panelId || !rt || busyAction !== null || dirtyRefresh}
+                    onClick={() => void runPanelAction(action.action)}
+                  >
+                    <span aria-hidden="true">{actionGlyph(action.action)}</span>
+                    <span>{action.action === "export" ? "Export to Excel" : action.label}</span>
+                  </button>
+                );
+              })}
+            </div>,
+            document.body,
+          )}
+        </div>
+      )}
+      {actionError && <span className="rvt-header-error" role="alert" title={actionError}>{actionError}</span>}
+      <button
+        type="button"
+        title={maximized ? `Restore ${title}` : `Maximize ${title}`}
+        aria-label={maximized ? `Restore ${title}` : `Maximize ${title}`}
+        disabled={!panelId || !rt}
+        onClick={() => {
+          if (panelId && rt) rt.toggleMaximize(panelId);
+          force();
+        }}
+      >
+        {maximized ? "❐" : "▢"}
+      </button>
+      <button
+        type="button"
+        title={`Close ${title}`}
+        aria-label={`Close ${title}`}
+        disabled={!panelId || !rt}
+        onClick={() => {
+          if (panelId && rt) rt.facade.closePanel(panelId);
+        }}
+      >
+        ✕
+      </button>
     </div>
   );
 }
@@ -1033,6 +1193,40 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
 
     const rt: BindingRuntime = {
       facade,
+      canDockPanel: (panelId) =>
+        panelId !== "view-ask" && api.panels.some(
+          (panel) => panel.id !== panelId && panel.id !== "view-ask" && panel.api.location.type === "grid",
+        ),
+      dockPanel: (panelId, position) => {
+        if (panelId === "view-ask") return false;
+        const panel = api.getPanel(panelId);
+        if (!panel) return false;
+        const targets = api.panels.filter(
+          (candidate) => candidate.id !== panelId && candidate.id !== "view-ask" && candidate.api.location.type === "grid",
+        );
+        const neighbor =
+          targets.find((candidate) => candidate.group.id !== panel.group.id) ??
+          targets[0];
+        if (!neighbor) return false;
+        panel.api.moveTo({ group: neighbor.group, position });
+        syncLayout();
+        return true;
+      },
+      undockPanel: (panelId) => {
+        if (panelId === "view-ask") return false;
+        const panel = api.getPanel(panelId);
+        if (!panel || panel.api.location.type !== "grid") return false;
+        const area = measureArea();
+        const width = area?.width ?? api.width;
+        const height = area?.height ?? api.height;
+        const floatingCount = api.groups.filter((group) => group.api.location.type === "floating").length;
+        const offset = 28 + (floatingCount % 6) * 30;
+        const requested = { x: offset, y: offset, width: 760, height: 500 };
+        const geometry = fitFloatingGeometry(requested, { width, height });
+        api.addFloatingGroup(panel, geometry);
+        syncLayout();
+        return api.getPanel(panelId)?.api.location.type === "floating";
+      },
       toggleMaximize: (panelId) => {
         const p = api.getPanel(panelId);
         if (!p) return;
@@ -1140,6 +1334,29 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   // close path — unless a host overlay (or the ask slot) is open.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target;
+      const interactiveTarget = target instanceof Element && Boolean(target.closest(
+        "input, textarea, select, button, a[href], [contenteditable]:not([contenteditable='false']), [role='textbox'], [role='combobox'], [role='button'], [role='menuitem'], [role='menuitemcheckbox'], [role='checkbox'], [role='radio'], [role='tab']",
+      ));
+      const direction = panelSwitchShortcutDirection({
+        key: e.key,
+        ctrlKey: e.ctrlKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        metaKey: e.metaKey,
+        interactiveTarget,
+      });
+      if (direction) {
+        const api = apiRef.current;
+        const targetId = api
+          ? nextWorkspacePanelId(api.panels.map((panel) => panel.id), api.activePanel?.id ?? null, direction)
+          : null;
+        if (api && targetId) {
+          e.preventDefault();
+          api.getPanel(targetId)?.api.setActive();
+          return;
+        }
+      }
       if (e.key !== "Escape") return;
       const facade = facadeRef.current;
       if (!facade) return;
@@ -1179,7 +1396,14 @@ export function PanelSurface(props: PanelSurfaceProps): ReactElement {
   void panels;
 
   return (
-    <div className="panel-surface" ref={containerRef}>
+    <div
+      className="panel-surface"
+      ref={containerRef}
+      role="region"
+      aria-label="Panel workspace. Ctrl+Tab switches panels; Ctrl+Shift+Tab switches backward."
+      aria-keyshortcuts="Control+Tab Control+Shift+Tab"
+      tabIndex={0}
+    >
       <DockviewReact
         theme={themeLight}
         components={PANEL_COMPONENTS}

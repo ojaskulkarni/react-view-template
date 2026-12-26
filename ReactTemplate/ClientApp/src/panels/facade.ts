@@ -19,14 +19,27 @@ import type { PanelEngineFacade } from "./engine";
 export const facadeRef: { current: PanelEngineFacade | null } = { current: null };
 
 const dirtyPanels = new Set<string>();
+const dirtyListeners = new Set<() => void>();
+
+function notifyDirtyPanels(): void {
+  dirtyListeners.forEach((listener) => listener());
+}
 
 /** Mark (or clear) a panel as holding unsaved edits. Bodies call
  * this from an effect keyed on their dirty state. */
 export function setPanelDirty(panelId: string, dirty: boolean): void {
+  const wasDirty = dirtyPanels.has(panelId);
+  if (wasDirty === dirty) return;
   if (dirty) dirtyPanels.add(panelId);
   else dirtyPanels.delete(panelId);
+  notifyDirtyPanels();
 }
 
 export function isPanelDirty(panelId: string): boolean {
   return dirtyPanels.has(panelId);
+}
+
+export function subscribePanelDirty(listener: () => void): () => void {
+  dirtyListeners.add(listener);
+  return () => dirtyListeners.delete(listener);
 }

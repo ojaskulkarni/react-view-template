@@ -79,8 +79,9 @@
 // a layout action). The launcher itself neither knows nor cares
 // which placement it is in — it is always the navigation.
 
-import { useEffect, useRef, useState, type MutableRefObject, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactElement } from "react";
 import {
+  layoutMenuFocusIndex,
   openViewEntriesFromPanels,
   type PanelEngineFacade,
 } from "./engine";
@@ -123,11 +124,10 @@ export interface LauncherProps {
    * the binding's Escape rule can see an overlay is open. */
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
-  /** A navigation pick happened (a panel opened/focused, an
-   * open-panel entry focused, a layout action chosen). The host
+  /** A panel or open-panel entry was opened/focused. The host
    * passes this when the launcher is in the overlay drawer, to
-   * close the drawer after the pick; in the column placement it
-   * omits it — the column stays. */
+   * close the drawer after navigation. Layout actions keep the
+   * drawer open so focus can return to the Layout button. */
   onNavigate?: () => void;
 }
 
@@ -222,6 +222,12 @@ export function Launcher(props: LauncherProps): ReactElement {
   // means hide everywhere.
   const visibleOpenEntries = filterOpenEntriesByVisibility(openEntries, panels, visibility);
   const { menuOpen, onMenuOpenChange } = props;
+  const layoutDropdownRef = useRef<HTMLDivElement | null>(null);
+  const layoutButtonRef = useRef<HTMLButtonElement | null>(null);
+  const layoutMenuRef = useRef<HTMLUListElement | null>(null);
+  const layoutMenuFocusEdgeRef = useRef<"first" | "last">("first");
+  const restoreLayoutFocusRef = useRef(false);
+  const [menuMaxHeight, setMenuMaxHeight] = useState<number | null>(null);
 
   // The two launcher sections. The dynamic section derives from
   // the panel manifest: it starts from the built-in fallback
@@ -252,31 +258,75 @@ export function Launcher(props: LauncherProps): ReactElement {
     return () => {
       live = false;
     };
-  }, []);
+  }, [dispatch]);
+
+  const layoutMenuItems = useCallback(
+    () =>
+      Array.from(
+        layoutMenuRef.current?.querySelectorAll<HTMLButtonElement>("[role='menuitem'], [role='menuitemcheckbox']") ?? [],
+      ).filter((item) => !item.disabled),
+    [],
+  );
+  const openLayoutMenu = useCallback((edge: "first" | "last") => {
+    layoutMenuFocusEdgeRef.current = edge;
+    restoreLayoutFocusRef.current = false;
+    onMenuOpenChange(true);
+  }, [onMenuOpenChange]);
+  const closeLayoutMenu = useCallback((restoreFocus: boolean) => {
+    restoreLayoutFocusRef.current = restoreFocus;
+    onMenuOpenChange(false);
+  }, [onMenuOpenChange]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      if (restoreLayoutFocusRef.current) {
+        restoreLayoutFocusRef.current = false;
+        requestAnimationFrame(() => layoutButtonRef.current?.focus());
+      }
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      const items = layoutMenuItems();
+      const target = layoutMenuFocusEdgeRef.current === "last" ? items.at(-1) : items[0];
+      target?.focus();
+    });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeLayoutMenu(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [closeLayoutMenu, layoutMenuItems, menuOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onMenuOpenChange(false);
+    const updateAvailableHeight = () => {
+      const top = layoutButtonRef.current?.getBoundingClientRect().top ?? 0;
+      setMenuMaxHeight(Math.max(0, Math.min(360, window.innerHeight * 0.6, window.innerHeight - 16, top - 8)));
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen, onMenuOpenChange]);
+    updateAvailableHeight();
+    window.addEventListener("resize", updateAvailableHeight);
+    return () => window.removeEventListener("resize", updateAvailableHeight);
+  }, [menuOpen]);
 
   // The Layout menu uses Bootstrap's dropup styling but React
-  // owns its state. A document pointer listener closes it only
-  // when the press starts outside this menu; checkbox clicks
-  // stay open, while Escape and the pick handlers close it.
-  const layoutDropdownRef = useRef<HTMLDivElement | null>(null);
+  // owns its state. Outside presses close it; checkbox clicks
+  // stay open, while Escape and layout picks restore focus.
   useEffect(() => {
     if (!menuOpen) return;
     const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Node && !layoutDropdownRef.current?.contains(target)) onMenuOpenChange(false);
+      if (event.target instanceof Node && !layoutDropdownRef.current?.contains(event.target)) {
+        closeLayoutMenu(false);
+      }
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [menuOpen, onMenuOpenChange]);
+  }, [closeLayoutMenu, menuOpen]);
 
   // The sections as SHOWN (Dec 25, 2026): the user-profile
   // filter shaped `sections`; the shell VISIBILITY filter
@@ -476,20 +526,45 @@ export function Launcher(props: LauncherProps): ReactElement {
             handlers racing the shell state when users click it. */}
         <div className="dropdown dropup" ref={layoutDropdownRef}>
           <button
+            ref={layoutButtonRef}
             type="button"
             className="btn btn-sm dropdown-toggle w-100"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-controls="rvt-layout-menu"
-            onClick={() => onMenuOpenChange(!menuOpen)}
+            onClick={() => menuOpen ? closeLayoutMenu(true) : openLayoutMenu("first")}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                openLayoutMenu(event.key === "ArrowDown" ? "first" : "last");
+              }
+            }}
           >
             Layout
           </button>
           <ul
+            ref={layoutMenuRef}
             id="rvt-layout-menu"
-            className={`dropdown-menu w-100${menuOpen ? " show" : ""}`}
+            className={`launcher-layout-menu w-100${menuOpen ? " show" : ""}`}
             data-bs-popper="static"
             role="menu"
+            style={menuOpen && menuMaxHeight !== null ? { maxHeight: `${menuMaxHeight}px` } : undefined}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                closeLayoutMenu(true);
+                return;
+              }
+              const items = layoutMenuItems();
+              const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+              const nextIndex = layoutMenuFocusIndex(event.key, currentIndex, items.length);
+              if (nextIndex !== null) {
+                event.preventDefault();
+                event.stopPropagation();
+                items[nextIndex]?.focus();
+              }
+            }}
           >
             <li>
               <button
@@ -498,8 +573,7 @@ export function Launcher(props: LauncherProps): ReactElement {
                 role="menuitem"
                 onClick={() => {
                   dispatch(dockAllRequested());
-                  props.onMenuOpenChange(false);
-                  props.onNavigate?.();
+                  closeLayoutMenu(true);
                 }}
               >
                 Dock
@@ -512,8 +586,7 @@ export function Launcher(props: LauncherProps): ReactElement {
                 role="menuitem"
                 onClick={() => {
                   dispatch(layoutReset());
-                  props.onMenuOpenChange(false);
-                  props.onNavigate?.();
+                  closeLayoutMenu(true);
                 }}
               >
                 Reset layout
@@ -526,8 +599,7 @@ export function Launcher(props: LauncherProps): ReactElement {
                 role="menuitem"
                 onClick={() => {
                   props.engineRef.current?.closeAllDockedPanels();
-                  props.onMenuOpenChange(false);
-                  props.onNavigate?.();
+                  closeLayoutMenu(true);
                 }}
               >
                 Close all panels
@@ -544,8 +616,7 @@ export function Launcher(props: LauncherProps): ReactElement {
                 aria-pressed={layoutMode === "tabbed"}
                 onClick={() => {
                   dispatch(layoutModeChanged("tabbed"));
-                  props.onMenuOpenChange(false);
-                  props.onNavigate?.();
+                  closeLayoutMenu(true);
                 }}
               >
                 Tabbed layout{layoutMode === "tabbed" ? " ✓" : ""}
@@ -560,8 +631,7 @@ export function Launcher(props: LauncherProps): ReactElement {
                   aria-pressed={layoutMode === "docked"}
                   onClick={() => {
                     dispatch(layoutModeChanged("docked"));
-                    props.onMenuOpenChange(false);
-                    props.onNavigate?.();
+                    closeLayoutMenu(true);
                   }}
                 >
                   Docked layout{layoutMode === "docked" ? " ✓" : ""}
@@ -577,8 +647,7 @@ export function Launcher(props: LauncherProps): ReactElement {
                   aria-pressed={layoutMode === "stacked"}
                   onClick={() => {
                     dispatch(layoutModeChanged("stacked"));
-                    props.onMenuOpenChange(false);
-                    props.onNavigate?.();
+                    closeLayoutMenu(true);
                   }}
                 >
                   Stacked layout{layoutMode === "stacked" ? " ✓" : ""}
@@ -594,8 +663,7 @@ export function Launcher(props: LauncherProps): ReactElement {
                   aria-pressed={layoutMode === "overlay"}
                   onClick={() => {
                     dispatch(layoutModeChanged("overlay"));
-                    props.onMenuOpenChange(false);
-                    props.onNavigate?.();
+                    closeLayoutMenu(true);
                   }}
                 >
                   Overlay layout{layoutMode === "overlay" ? " ✓" : ""}
@@ -611,8 +679,7 @@ export function Launcher(props: LauncherProps): ReactElement {
                   aria-pressed={layoutMode === "single"}
                   onClick={() => {
                     dispatch(layoutModeChanged("single"));
-                    props.onMenuOpenChange(false);
-                    props.onNavigate?.();
+                    closeLayoutMenu(true);
                   }}
                 >
                   Single layout{layoutMode === "single" ? " ✓" : ""}
@@ -647,6 +714,9 @@ export function Launcher(props: LauncherProps): ReactElement {
                 </button>
               </li>
             ))}
+            <li role="presentation" className="launcher-keyboard-help">
+              Ctrl+Tab / Ctrl+Shift+Tab switches panels.
+            </li>
           </ul>
         </div>
       </div>

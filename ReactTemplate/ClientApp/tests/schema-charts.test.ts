@@ -7,6 +7,9 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+  aggregateChartRows,
+  categoryLinePoints,
+  chartExportOmissionReason,
   formatAxisValue,
   groupedCounts,
   niceAxisTicks,
@@ -28,6 +31,42 @@ describe("charts: groupedCounts", () => {
       { label: "x", value: 1 },
       { label: "y", value: 1 },
     ]);
+  });
+
+  describe("charts: schema field mapping", () => {
+    test("groups by category and series, sums selected measures, and counts rows by default", () => {
+      const rows = [
+        { category: "North", kind: "Actual", amount: 10 },
+        { category: "North", kind: "Actual", amount: "5" },
+        { category: "North", kind: "Forecast", amount: 20 },
+        { category: "South", kind: "Actual", amount: null },
+        { category: "", kind: "Forecast", amount: "invalid" },
+      ];
+      expect(aggregateChartRows(rows, "category", "kind", "amount")).toEqual([
+        { label: "(blank)", series: "Forecast", value: 0 },
+        { label: "North", series: "Actual", value: 15 },
+        { label: "North", series: "Forecast", value: 20 },
+        { label: "South", series: "Actual", value: 0 },
+      ]);
+      expect(aggregateChartRows(rows, "category", "kind")).toEqual([
+        { label: "(blank)", series: "Forecast", value: 1 },
+        { label: "North", series: "Actual", value: 2 },
+        { label: "North", series: "Forecast", value: 1 },
+        { label: "South", series: "Actual", value: 1 },
+      ]);
+    });
+
+    test("category line points retain category and series identity", () => {
+      expect(categoryLinePoints([
+        { label: "North", series: "Actual", value: 15 },
+        { label: "North", series: "Forecast", value: 20 },
+        { label: "South", series: "Actual", value: 3 },
+      ])).toEqual([
+        { x: 0, y: 15, label: "North", series: "Actual" },
+        { x: 0, y: 20, label: "North", series: "Forecast" },
+        { x: 1, y: 3, label: "South", series: "Actual" },
+      ]);
+    });
   });
 
   test("blank and missing values group under (blank)", () => {
@@ -84,6 +123,18 @@ describe("charts: geometry helpers", () => {
     expect(slices[0]).toMatchObject({ fraction: 0.25, startAngle: 0, endAngle: 90 });
     expect(slices[1]).toMatchObject({ fraction: 0.75, startAngle: 90, endAngle: 360 });
     expect(pieSlices([])).toEqual([]);
+    expect(pieSlices([
+      { label: "positive", value: 10 },
+      { label: "negative", value: -2 },
+    ])).toEqual([]);
+  });
+
+  test("chart reports omit mappings they cannot represent", () => {
+    expect(chartExportOmissionReason("point", false, [])).not.toBeNull();
+    expect(chartExportOmissionReason("line", true, [{ label: "a", value: 1 }])).not.toBeNull();
+    expect(chartExportOmissionReason("pie", false, [{ label: "a", value: -1 }])).not.toBeNull();
+    expect(chartExportOmissionReason("pie", false, [{ label: "a", value: 1 }])).toBeNull();
+    expect(chartExportOmissionReason("bar", false, [{ label: "a", value: -1 }])).not.toBeNull();
   });
 
   test("scalePoints maps into the box with y flipped and centers degenerate ranges", () => {

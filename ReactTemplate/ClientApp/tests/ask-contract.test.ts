@@ -9,7 +9,12 @@
 // change.
 
 import { describe, expect, test } from "bun:test";
-import { askSurfaceFromEntities, categoryForPanelId } from "../src/agent/ask-core";
+import {
+  askSurfaceFromEntities,
+  categoryForPanelId,
+  parseCurrentPanelExportRequest,
+  panelExportReadyText,
+} from "../src/agent/ask-core";
 import { mvcEntities, type MvcPanelEntity } from "../src/panels/mvc-manifest";
 
 describe("manifest-driven surface", () => {
@@ -73,5 +78,52 @@ describe("panel categories", () => {
     expect(categoryForPanelId("direct-businesses-1")).toBe("direct");
     expect(categoryForPanelId("view-compliance", "compliance")).toBe("predefined");
     expect(categoryForPanelId("view-periods", "periods")).toBe("predefined");
+  });
+
+  describe("Ask current-panel export requests", () => {
+    test("recognizes Excel and PDF requests for the displayed table", () => {
+      expect(parseCurrentPanelExportRequest("export this table to Excel")).toEqual({
+        format: "xlsx",
+        requestedFormat: "excel",
+      });
+      expect(parseCurrentPanelExportRequest("save the current panel as a PDF")).toEqual({
+        format: "pdf",
+        requestedFormat: "pdf",
+      });
+      expect(parseCurrentPanelExportRequest("export current results to Word")).toEqual({
+        format: "docx",
+        requestedFormat: "word",
+      });
+      expect(parseCurrentPanelExportRequest("export contacts to Excel")).toBeNull();
+    });
+
+    test("negated export requests do not trigger the direct export action", () => {
+      expect(parseCurrentPanelExportRequest("do not export this table to Excel")).toBeNull();
+      expect(parseCurrentPanelExportRequest("don't save the current results as PDF")).toBeNull();
+      expect(parseCurrentPanelExportRequest("no need to download this table to Word")).toBeNull();
+    });
+
+    test("incomplete and unsupported formats stay explicit; success names full filtered data", () => {
+      expect(parseCurrentPanelExportRequest("export this table")).toEqual({
+        format: null,
+        requestedFormat: null,
+      });
+      expect(parseCurrentPanelExportRequest("export the current table as CSV")).toEqual({
+        format: null,
+        requestedFormat: "csv",
+      });
+      expect(panelExportReadyText("Entries", "xlsx", {
+        fileName: "entries.xlsx",
+        rowCount: 14,
+        columnCount: 5,
+      })).toContain("all rows matching the active filters, not a paged subset");
+      expect(panelExportReadyText("Entries", "pdf", {
+        fileName: "export.pdf",
+        rowCount: 14,
+        columnCount: 5,
+        chartIncluded: false,
+        chartOmissionReason: "point-chart mappings are not representable",
+      })).toContain("chart visualization was omitted (point-chart mappings are not representable)");
+    });
   });
 });

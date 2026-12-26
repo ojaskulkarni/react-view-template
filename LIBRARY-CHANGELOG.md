@@ -9,6 +9,9 @@ change: what changed, and which versions work together.
 
 | Library | Manifest | Host requirements |
 |---|---|---|
+| 0.7.4 | v1 | No manifest/config changes; this host returns 401 for unauthenticated `/Export` requests, and the client rejects non-file or empty responses |
+| 0.7.3 | v1 | Same as 0.7.2 — no manifest or deployment setting changes |
+| 0.7.2 | v1 | Same as 0.7.1 — no manifest or deployment setting changes |
 | 0.7.1 | v1 | Same as 0.7.0 — no new host requirements (client-only hook-order fix and test scripts) |
 | 0.7.0 | v1 | Same as 0.6.0 — no new host requirements (client-only round; the saved panel settings ride the existing persisted layout slice — payloads saved by older builds rehydrate safely, the settings map defaulting to empty) |
 | 0.6.0 | v1 | Same as 0.5.1 — no new host requirements (client-only round; Bootstrap 5 was already a client dependency and its CSS already the base layer — 0.6.0 also loads its JS bundle in the client entry) |
@@ -32,6 +35,56 @@ Rules:
   behavior switches.
 
 ## Changelog
+
+### 0.7.4 — Dec 26, 2026 (Dockview, chart, export, and Ask improvements)
+
+- Added a compact, capability-aware Dockview action menu for docking,
+  undocking, query editing, refresh, and Excel export. Ask remains a
+  separate floating utility; refresh and export failures are surfaced.
+- Added Ctrl+Tab / Ctrl+Shift+Tab panel switching through Dockview
+  activation, plus arrow/Home/End navigation and focus restoration in
+  the Layout dropup. The dropup sizes itself to the remaining viewport.
+- Direct-entity charts now map schema fields to category, optional
+  series, numeric measure (or row count), and scatter axes. The
+  selections are sanitized and persisted; pre-mapping layouts receive
+  defaults, and Reset layout clears them with the existing settings map.
+- Shared schema-row caching prevents chart, entity, and Entity Diagram
+  views of the same entity/master pair from issuing duplicate reads.
+  The ER Diagram's embedded entity view shares the corresponding
+  direct-panel filter and chart settings.
+- Ask can export the selected workspace table to Excel, Word, or PDF,
+  using displayed columns and all rows matching active filters (not a
+  page). Export success is reported only after file generation succeeds.
+- A forced schema refresh waits for an in-flight load and shares the
+  resulting rows with every open consumer. Exports reject login/error
+  pages and empty files; unsupported point/multi-series or signed-value
+  chart reports export filtered table data instead. Negative pie charts
+  explain why a signed-value chart type is needed.
+- Ask dictation now deduplicates final results and waits 1.2 seconds
+  before sending. The recognized text stays editable; editing or
+  cancelling stops automatic submission, and a pending transcript waits
+  for the current Ask action instead of being dropped. Negated export
+  requests do not trigger the direct export action. Added startup UI.
+- Fixed Vite's CJS/ESM interop for redux-persist's `autoMergeLevel2`;
+  `PersistGate` now receives the callable reconciler instead of leaving
+  the shell stuck on its loading screen.
+- No manifest/configuration migration is required; the View Template's
+  auth challenge now treats `/Export` as a data surface.
+  MVC search, edit submission, confirmation gates, and validation are
+  unchanged; no new dependencies were added.
+
+### 0.7.3 — Dec 25, 2026 (Ask window and chart value fields)
+
+- Kept Ask in its own floating window and routed new workspace panels to
+  the most recently active docked panel.
+- Preferred the active MVC edit form as Ask context and added a
+  schema-driven numeric value selector to chart panels.
+
+### 0.7.2 — Dec 25, 2026 (panel interactions + Ask routing)
+
+- Added the launcher edge reveal, React-owned Layout menu state, and
+  closed registered panels to Ask context.
+- Opened schema-backed chart/entity query builders by default.
 
 ### 0.7.1 — Dec 25, 2026 (direct-entity hook-order fix)
 

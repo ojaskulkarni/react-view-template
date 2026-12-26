@@ -33,6 +33,7 @@ import {
   correctedFloatingGeometry,
   desktopSpaceGeometry,
   escapeClosesPanel,
+  layoutMenuFocusIndex,
   floatingMaximizeSession,
   frontPanelId,
   floatingGeometryMatchesArea,
@@ -42,6 +43,9 @@ import {
   maximizedFloatingGeometryInArea,
   maximizedRequestGeometry,
   nextMaximizeCorrection,
+  nextWorkspacePanelId,
+  panelHeaderActionsFor,
+  panelSwitchShortcutDirection,
   pageSpaceGeometry,
   panelIdsForCloseAll,
   panelIdsForCloseOthers,
@@ -468,6 +472,33 @@ describe("panel hierarchy title + keyboard layer", () => {
     expect(escapeClosesPanel({ overlayOpen: false, askOpen: false, activePanelId: null })).toBe(false);
     expect(escapeClosesPanel({ overlayOpen: false, askOpen: false, activePanelId: "" })).toBe(false);
   });
+
+  test("Ctrl+Tab cycles the workspace but never hijacks focused controls", () => {
+    expect(panelSwitchShortcutDirection({
+      key: "Tab", ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, interactiveTarget: false,
+    })).toBe("next");
+    expect(panelSwitchShortcutDirection({
+      key: "Tab", ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, interactiveTarget: false,
+    })).toBe("previous");
+    expect(panelSwitchShortcutDirection({
+      key: "Tab", ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, interactiveTarget: true,
+    })).toBeNull();
+    expect(panelSwitchShortcutDirection({
+      key: "Tab", ctrlKey: true, shiftKey: false, altKey: true, metaKey: false, interactiveTarget: false,
+    })).toBeNull();
+    expect(nextWorkspacePanelId(["a", "view-ask", "b"], "a", "next")).toBe("b");
+    expect(nextWorkspacePanelId(["a", "view-ask", "b"], "view-ask", "previous")).toBe("b");
+    expect(nextWorkspacePanelId(["a", "view-ask"], "a", "next")).toBeNull();
+  });
+
+  test("Layout menu arrows wrap and Home/End select the edges", () => {
+    expect(layoutMenuFocusIndex("ArrowDown", 2, 3)).toBe(0);
+    expect(layoutMenuFocusIndex("ArrowUp", 0, 3)).toBe(2);
+    expect(layoutMenuFocusIndex("Home", 1, 3)).toBe(0);
+    expect(layoutMenuFocusIndex("End", 1, 3)).toBe(2);
+    expect(layoutMenuFocusIndex("Enter", 1, 3)).toBeNull();
+    expect(layoutMenuFocusIndex("ArrowDown", -1, 0)).toBeNull();
+  });
 });
 
 // ------------------------------------------------------------
@@ -734,6 +765,43 @@ describe("header-action slots, hierarchy navigation, focus order", () => {
     // Order: Back first, close last — the arrangement every header shows.
     expect(PANEL_HEADER_ACTIONS[0]?.action).toBe("back");
     expect(PANEL_HEADER_ACTIONS[PANEL_HEADER_ACTIONS.length - 1]?.action).toBe("close");
+  });
+
+  test("the active body's capabilities control which real header actions appear", () => {
+    const workspace = {
+      locationType: "grid",
+      isAskPanel: false,
+      hasDockNeighbor: true,
+      hasBackTarget: true,
+      hasQuery: true,
+      hasRefresh: true,
+      hasExport: true,
+    };
+    expect(panelHeaderActionsFor(workspace).map((action) => action.action)).toEqual([
+      "back", "dockLeft", "dockRight", "undock", "editQuery", "refresh", "export", "maximize", "close",
+    ]);
+    expect(panelHeaderActionsFor({
+      ...workspace,
+      isAskPanel: true,
+      locationType: "floating",
+      hasBackTarget: false,
+      hasDockNeighbor: true,
+      hasQuery: false,
+      hasRefresh: false,
+      hasExport: false,
+    }).map((action) => action.action)).toEqual(["maximize", "close"]);
+    expect(panelHeaderActionsFor({
+      ...workspace,
+      hasQuery: false,
+      hasExport: false,
+    }).map((action) => action.action)).not.toContain("editQuery");
+  });
+
+  test("the binding cycles with Dockview activation so the active panel context follows", () => {
+    const binding = readFileSync(new URL("../src/panels/binding.tsx", import.meta.url), "utf8");
+    expect(binding).toContain("panelSwitchShortcutDirection");
+    expect(binding).toContain("nextWorkspacePanelId");
+    expect(binding).toContain("api.getPanel(targetId)?.api.setActive()");
   });
 
   test("hierarchy navigation: the entity level opens the entity; the record level focuses the panel", () => {

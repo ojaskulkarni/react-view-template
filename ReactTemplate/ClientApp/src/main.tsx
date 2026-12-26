@@ -46,7 +46,15 @@ if (!rootEl) throw new Error("main.tsx: no #root element in index.html");
 createRoot(rootEl).render(
   <StrictMode>
     <Provider store={store}>
-      <PersistGate loading={null} persistor={persistor}>
+      <PersistGate
+        loading={
+          <div className="app-startup-loading" role="status" aria-live="polite">
+            <span className="app-startup-spinner" aria-hidden="true" />
+            <span>Loading saved workspace…</span>
+          </div>
+        }
+        persistor={persistor}
+      >
         <QueryClientProvider client={queryClient}>
           <App />
         </QueryClientProvider>

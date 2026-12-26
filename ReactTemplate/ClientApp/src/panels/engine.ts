@@ -1095,6 +1095,57 @@ export function escapeClosesPanel(args: { overlayOpen: boolean; askOpen: boolean
   return args.activePanelId != null && args.activePanelId !== "";
 }
 
+export type PanelSwitchDirection = "next" | "previous";
+
+/** Ctrl+Tab switches panels only outside interactive controls. */
+export function panelSwitchShortcutDirection(args: {
+  key: string;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+  interactiveTarget: boolean;
+}): PanelSwitchDirection | null {
+  if (
+    args.key !== "Tab" ||
+    !args.ctrlKey ||
+    args.altKey ||
+    args.metaKey ||
+    args.interactiveTarget
+  ) {
+    return null;
+  }
+  return args.shiftKey ? "previous" : "next";
+}
+
+/** Pick the next non-Ask panel in Dockview's open order. Ask is a
+ * floating utility and is deliberately excluded from workspace cycling. */
+export function nextWorkspacePanelId(
+  panelIds: readonly string[],
+  activePanelId: string | null,
+  direction: PanelSwitchDirection,
+): string | null {
+  const workspacePanels = panelIds.filter((id) => id !== "view-ask");
+  if (workspacePanels.length < 2) return null;
+  const activeIndex = workspacePanels.indexOf(activePanelId ?? "");
+  const baseIndex = activeIndex < 0
+    ? direction === "next" ? -1 : 0
+    : activeIndex;
+  const offset = direction === "next" ? 1 : -1;
+  return workspacePanels[(baseIndex + offset + workspacePanels.length) % workspacePanels.length] ?? null;
+}
+
+/** Index to focus for keyboard navigation within the Layout menu.
+ * Non-menu keys return null so the browser can handle them. */
+export function layoutMenuFocusIndex(key: string, currentIndex: number, itemCount: number): number | null {
+  if (itemCount <= 0) return null;
+  if (key === "Home") return 0;
+  if (key === "End") return itemCount - 1;
+  if (key === "ArrowDown") return currentIndex < 0 ? 0 : (currentIndex + 1) % itemCount;
+  if (key === "ArrowUp") return currentIndex < 0 ? itemCount - 1 : (currentIndex - 1 + itemCount) % itemCount;
+  return null;
+}
+
 // ------------------------------------------------- header actions
 // The panel header's declared action set, in order. The framework
 // provides the chrome (tab, close cross, group maximize/restore);
@@ -1139,6 +1190,37 @@ export const PANEL_HEADER_ACTIONS: PanelHeaderAction[] = [
  * location type. */
 export function panelHeaderBackApplies(locationType: string): boolean {
   return locationType === "grid";
+}
+
+export interface PanelHeaderActionAvailability {
+  locationType: string;
+  isAskPanel: boolean;
+  hasDockNeighbor: boolean;
+  hasBackTarget: boolean;
+  hasQuery: boolean;
+  hasRefresh: boolean;
+  hasExport: boolean;
+}
+
+/** The action row is derived from the active panel body's real
+ * registered capabilities; MVC panels do not gain query actions,
+ * and Ask remains a separate floating utility. */
+export function panelHeaderActionsFor(
+  available: PanelHeaderActionAvailability,
+): PanelHeaderAction[] {
+  return PANEL_HEADER_ACTIONS.filter(({ action }) => {
+    if (action === "back") return panelHeaderBackApplies(available.locationType) && available.hasBackTarget;
+    if (action === "dockLeft" || action === "dockRight") {
+      return !available.isAskPanel && available.hasDockNeighbor;
+    }
+    if (action === "undock") {
+      return !available.isAskPanel && available.locationType === "grid";
+    }
+    if (action === "editQuery") return available.hasQuery;
+    if (action === "refresh") return available.hasRefresh;
+    if (action === "export") return available.hasExport;
+    return action === "maximize" || action === "close";
+  });
 }
 
 // ------------------------------------------- hierarchy navigation

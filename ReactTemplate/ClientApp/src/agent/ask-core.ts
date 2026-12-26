@@ -10,7 +10,54 @@
 
 /** The PanelHost library version (LIBRARY.md carries the
  * boundary and the inclusion/upgrade procedures). */
-export const PANELHOST_LIBRARY_VERSION = "0.7.3";
+export const PANELHOST_LIBRARY_VERSION = "0.7.4";
+
+export type AskExportFormat = "xlsx" | "docx" | "pdf";
+
+export interface CurrentPanelExportRequest {
+  format: AskExportFormat | null;
+  requestedFormat: string | null;
+}
+
+/** Recognize explicit exports of the displayed/current panel so
+ * Ask can use its live client-side filter and column state. */
+export function parseCurrentPanelExportRequest(text: string): CurrentPanelExportRequest | null {
+  if (/\b(?:do\s+not|don['’]t|never|no\s+need\s+to|not)\b[^.!?]{0,48}\b(?:export|download|save|generate)\b/i.test(text)) {
+    return null;
+  }
+  if (!/\b(?:export|download|save|generate)\b/i.test(text)) return null;
+  if (!/\b(?:this|current|active|displayed|shown)\s+(?:table|list|results?|panel|data)\b/i.test(text)) {
+    return null;
+  }
+  const match = /\b(excel|xlsx|spreadsheet|pdf|word|docx|csv)\b/i.exec(text);
+  const requestedFormat = match?.[1]?.toLowerCase() ?? null;
+  const format: AskExportFormat | null = requestedFormat === "excel" || requestedFormat === "xlsx" || requestedFormat === "spreadsheet"
+    ? "xlsx"
+    : requestedFormat === "pdf"
+      ? "pdf"
+      : requestedFormat === "word" || requestedFormat === "docx"
+        ? "docx"
+        : null;
+  return { format, requestedFormat };
+}
+
+export function panelExportReadyText(
+  title: string,
+  format: AskExportFormat,
+  receipt: {
+    fileName: string;
+    rowCount: number;
+    columnCount: number;
+    chartIncluded?: boolean;
+    chartOmissionReason?: string;
+  },
+): string {
+  const label = format === "xlsx" ? "Excel" : format === "docx" ? "Word" : "PDF";
+  const chartNote = receipt.chartIncluded === false
+    ? ` The chart visualization was omitted (${receipt.chartOmissionReason ?? "the selected mapping is not supported"}); the file contains the filtered table data.`
+    : "";
+  return `Export ready: ${title} was generated as ${label} (${receipt.fileName}). It contains ${receipt.rowCount} rows across ${receipt.columnCount} displayed columns — all rows matching the active filters, not a paged subset.${chartNote}`;
+}
 //
 // Contents:
 //   - the Ask SETTINGS shape + defaults (the gate is a setting

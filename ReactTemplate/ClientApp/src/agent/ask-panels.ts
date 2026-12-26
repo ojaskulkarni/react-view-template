@@ -4,10 +4,9 @@
 // endpoint cannot move browser panels, so it returns DIRECTIVES;
 // this module executes them in the session:
 //
-//   - Panel BODIES register a handle for their panel id (the MVC
-//     bodies do, in mvc-bodies.tsx): the live root element plus
-//     the operations only the body can perform (submit the form,
-//     reload the fragment, read the rendered fields).
+//   - Panel BODIES register a handle for their panel id: MVC
+//     bodies expose form/save/refresh operations, while schema
+//     chart and direct-entity bodies expose query/refresh/export.
 //   - Everything else — opening, focusing, closing, scrolling —
 //     goes through the facade and the openers, the same paths the
 //     launcher's clicks take (focus-or-create, the dirty guard on
@@ -25,6 +24,7 @@
 
 import { libraryLog } from "../store/log";
 import { facadeRef } from "../panels/facade";
+import type { ExportFormat, PanelExportReceipt } from "../panels/export-client";
 import { mvcEntities, type MvcPanelEntity } from "../panels/mvc-manifest";
 import { mvcEditPanelId, mvcMasterPanelId } from "../panels/mvc-core";
 import { mvcContactEditPanelId } from "../panels/mvc-contacts-core";
@@ -55,10 +55,8 @@ import {
 
 // ------------------------------------------------------------- handles
 
-/** What a panel body registers so Ask can act on the live panel.
- * Only the MVC edit/master bodies register in this build;
- * predefined panels answer the common verbs through the facade
- * and their own chrome. */
+/** What a panel body registers so Ask and the Dockview header can
+ * act on that body's live state and supported operations. */
 export interface PanelHandle {
   root: () => HTMLElement | null;
   /** The rendered form's fields (edit panels). */
@@ -69,21 +67,76 @@ export interface PanelHandle {
   submitSave?: () => Promise<Record<string, string[]> | null>;
   /** Reload the panel's fragment (explicit refresh). */
   refresh?: () => void | Promise<void>;
+  /** Open the schema-backed query editor for this panel. */
+  openQuery?: () => void;
+  /** Formats this panel can export from its currently displayed data. */
+  exportFormats?: readonly ExportFormat[];
+  /** Generate a file from the panel's current filters and columns. */
+  exportData?: (format: ExportFormat) => Promise<PanelExportReceipt>;
   /** Open the first record currently rendered by an MVC master. */
   openFirstRecord?: () => string | null;
 }
 
 const handles = new Map<string, PanelHandle>();
+const handleListeners = new Set<() => void>();
+
+function notifyPanelHandles(): void {
+  handleListeners.forEach((listener) => listener());
+}
 
 export function registerPanelHandle(panelId: string, handle: PanelHandle): () => void {
   handles.set(panelId, handle);
+  notifyPanelHandles();
   return () => {
-    if (handles.get(panelId) === handle) handles.delete(panelId);
+    if (handles.get(panelId) === handle) {
+      handles.delete(panelId);
+      notifyPanelHandles();
+    }
   };
 }
 
 export function panelHandle(panelId: string): PanelHandle | undefined {
   return handles.get(panelId);
+}
+
+/** Subscription used by Dockview header actions, which render in a
+ * portal and need to notice when a panel body registers its actions. */
+export function subscribePanelHandles(listener: () => void): () => void {
+  handleListeners.add(listener);
+  return () => handleListeners.delete(listener);
+}
+
+export async function exportPanelData(
+  panelId: string,
+  format: ExportFormat,
+): Promise<PanelExportReceipt> {
+  const handle = panelHandle(panelId);
+  if (!handle?.exportData || !handle.exportFormats?.includes(format)) {
+    throw new Error(`Panel "${panelId}" does not support ${format} export.`);
+  }
+  return handle.exportData(format);
+}
+
+export async function invokePanelToolbarAction(
+  panelId: string,
+  action: "editQuery" | "refresh" | "export",
+  format: ExportFormat = "xlsx",
+): Promise<boolean> {
+  const handle = panelHandle(panelId);
+  if (!handle) return false;
+  if (action === "editQuery") {
+    if (!handle.openQuery) return false;
+    handle.openQuery();
+    return true;
+  }
+  if (action === "refresh") {
+    if (!handle.refresh) return false;
+    await handle.refresh();
+    return true;
+  }
+  if (!handle.exportData || !handle.exportFormats?.includes(format)) return false;
+  await exportPanelData(panelId, format);
+  return true;
 }
 
 /** Wait for a panel's handle to register (Dec 25, 2026): a

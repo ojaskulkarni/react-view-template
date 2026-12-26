@@ -26,6 +26,7 @@ export const CHART_TYPES: readonly ChartType[] = ["bar", "line", "point", "pie"]
 export interface ChartSegment {
   label: string;
   value: number;
+  series?: string;
 }
 
 /** The Dashboard helpers' groupedCounts pattern: count how
@@ -43,10 +44,88 @@ export function groupedCounts(values: readonly (string | null | undefined)[]): C
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
 }
 
+/** Coerce a schema-backed numeric value for a chart sum. Blank
+ * and non-numeric values contribute zero, matching the monthly
+ * chart aggregate. */
+export function numericValue(value: unknown): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "string" && value.trim() !== "") {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+  }
+  return 0;
+}
+
+function chartLabel(value: unknown): string {
+  if (value == null) return "(blank)";
+  const label = String(value).trim();
+  return label === "" ? "(blank)" : label;
+}
+
+/** Aggregate rows by a schema-backed category and optional series.
+ * With no measure field, each row contributes one; otherwise the
+ * selected numeric field is summed. */
+export function aggregateChartRows(
+  rows: readonly Record<string, unknown>[],
+  categoryField: string,
+  seriesField = "",
+  measureField = "",
+): ChartSegment[] {
+  const groups = new Map<string, ChartSegment>();
+  for (const row of rows) {
+    const label = chartLabel(row[categoryField]);
+    const series = seriesField ? chartLabel(row[seriesField]) : undefined;
+    const key = JSON.stringify([label, series ?? null]);
+    const current = groups.get(key);
+    const value = measureField ? numericValue(row[measureField]) : 1;
+    groups.set(key, {
+      label,
+      value: (current?.value ?? 0) + value,
+      ...(series === undefined ? {} : { series }),
+    });
+  }
+  return [...groups.values()].sort(
+    (a, b) => a.label.localeCompare(b.label) || (a.series ?? "").localeCompare(b.series ?? ""),
+  );
+}
+
+/** The current server chart report represents one categorical
+ * series. Keep table exports available when a selected mapping
+ * needs scatter axes or distinct series the report cannot encode. */
+export function chartExportOmissionReason(
+  type: ChartType,
+  hasSeries: boolean,
+  segments: readonly ChartSegment[],
+): string | null {
+  if (type === "point") return "the report cannot represent the selected numeric X/Y axes";
+  if (hasSeries) return "the report cannot preserve multiple chart series";
+  if (segments.some((segment) => segment.value < 0)) {
+    return type === "pie"
+      ? "pie charts cannot represent negative values"
+      : "the report cannot represent negative chart values";
+  }
+  return null;
+}
+
 /** One point of a point (scatter) series. */
 export interface ChartPoint {
   x: number;
   y: number;
+  label?: string;
+  series?: string;
+}
+
+/** Convert grouped categories to line points while retaining the
+ * category and series labels for the shared chart renderer. */
+export function categoryLinePoints(segments: readonly ChartSegment[]): ChartPoint[] {
+  const categories = [...new Set(segments.map((segment) => segment.label))];
+  const indexes = new Map(categories.map((label, index) => [label, index]));
+  return segments.map((segment) => ({
+    x: indexes.get(segment.label) ?? 0,
+    y: segment.value,
+    label: segment.label,
+    ...(segment.series === undefined ? {} : { series: segment.series }),
+  }));
 }
 
 /** Build a point series from rows: the x and y fields coerced
@@ -110,7 +189,7 @@ export interface PieSlice extends ChartSegment {
 
 export function pieSlices(segments: readonly ChartSegment[]): PieSlice[] {
   const total = segmentsTotal(segments);
-  if (total <= 0) return [];
+  if (total <= 0 || segments.some((segment) => segment.value < 0)) return [];
   let angle = 0;
   return segments.map((segment) => {
     const fraction = segment.value / total;

@@ -183,6 +183,10 @@ public static class PanelHostAuth
                             // direct entity data) — 401, not a
                             // redirect, like the others.
                             || path.StartsWithSegments("/Schema")
+                            // Exports are fetch-backed data actions,
+                            // so an expired cookie must not download a
+                            // login page as if it were a generated file.
+                            || path.StartsWithSegments("/Export")
                             || PanelRequest.IsPanel(context.Request);
                         if (isDataSurface)
                         {

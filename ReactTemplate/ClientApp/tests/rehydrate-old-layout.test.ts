@@ -22,7 +22,9 @@
 
 import { describe, expect, test } from "bun:test";
 import autoMergeLevel2 from "redux-persist/lib/stateReconciler/autoMergeLevel2";
+import { resolvePersistStateReconciler } from "../src/store/store";
 import layoutReducer, {
+  selectPanelSettings,
   selectShellCategoryVisible,
   selectShellVisibility,
   shellVisibilityChanged,
@@ -31,10 +33,11 @@ import layoutReducer, {
 
 const initLayout = (): LayoutState => layoutReducer(undefined, { type: "@@init" });
 import { SHELL_VISIBILITY_ALL, setCurrentShellVisibility, currentShellVisibility } from "../src/panels/shell-visibility";
+import { DEFAULT_PANEL_SETTINGS } from "../src/schema/panel-settings";
 
-/** A layout payload as the pre-visibility build persisted it:
- * envelope + userModified + arrangementRequest + layoutMode,
- * and none of the Dec 25 fields. */
+/** A saved layout from before visibility and chart field mappings:
+ * it has the older panel-settings shape but none of the newer
+ * layout fields or category/series/measure selections. */
 const OLD_LAYOUT = {
   envelope: {
     version: 1,
@@ -51,9 +54,27 @@ const OLD_LAYOUT = {
   userModified: true,
   arrangementRequest: null,
   layoutMode: "docked",
+  panelSettings: {
+    "view-direct-entry": {
+      filterText: "paid",
+      conditions: [{ field: "status", op: "equals", value: "paid" }],
+      view: "chart",
+      chartType: "bar",
+      chartField: "status",
+      monthFilter: "",
+    },
+  },
 } as const;
 
 describe("rehydrating a pre-visibility payload", () => {
+  test("the configured reconciler unwraps the CJS default export used by Vite", () => {
+    expect(resolvePersistStateReconciler(autoMergeLevel2)).toBe(autoMergeLevel2);
+    expect(resolvePersistStateReconciler({ default: autoMergeLevel2 })).toBe(autoMergeLevel2);
+    expect(() => resolvePersistStateReconciler({ default: {} })).toThrow(
+      "redux-persist autoMergeLevel2 did not resolve to a callable reconciler.",
+    );
+  });
+
   test("autoMergeLevel2 fills the fields the payload predates", () => {
     const initialRoot = {
       layout: initLayout(),
@@ -78,6 +99,16 @@ describe("rehydrating a pre-visibility payload", () => {
     // …and the payload's own values survive the merge.
     expect(reconciled.layout.userModified).toBe(true);
     expect(reconciled.layout.layoutMode).toBe("docked");
+    expect(selectPanelSettings(
+      { layout: reconciled.layout as unknown as LayoutState },
+      "view-direct-entry",
+    )).toEqual({
+      ...DEFAULT_PANEL_SETTINGS,
+      filterText: "paid",
+      conditions: [{ field: "status", op: "equals", value: "paid" }],
+      view: "chart",
+      chartField: "status",
+    });
   });
 
   test("the selectors tolerate a layout with no visibility at all", () => {

@@ -31,8 +31,8 @@
 //     are this same body, so they carry it too;
 //   - SAVES ITS SETTINGS with the panel (panel-settings.ts,
 //     the layout slice): the text filter, the query
-//     conditions, the List/Chart view, the chart type, and
-//     the chart group field persist with the layout and are
+//     conditions, the List/Chart view, chart type, category,
+//     series, numeric measure, and scatter axes persist with the layout and are
 //     restored on reopen and on reload — the Dashboard
 //     Template's saved-spec behavior. The form's values and
 //     the query editor's open state are NOT settings and stay
@@ -56,6 +56,7 @@ import { enqueuePanelRefresh } from "../panels/refresh-queue";
 import { subscribeSchemaChanged } from "../panels/panel-events";
 import { handleMvcUnauthorized, mvcBaseUrl } from "../panels/mvc-core";
 import { libraryLog } from "../store/log";
+import { fetchSharedSchemaRows, queryClient, subscribeSharedSchemaRows } from "../data/queryClient";
 import { useAppDispatch, useAppSelector } from "../store/store";
 import { panelSettingsChanged, selectPanelSettings } from "../store/layoutSlice";
 import { panelSettingsView, type PanelSettings } from "./panel-settings";
@@ -67,19 +68,29 @@ import {
   directFieldSet,
   masterFromDescriptor,
   type MasterRef,
+  schemaEntityQueryKey,
 } from "./direct-entity-core";
 import { relatedEntityEntries } from "./related-entities";
 import { openSchemaEntity } from "./schema-openers";
 import { registerPanelHandle } from "../agent/ask-panels";
-import { groupedCounts, pointSeries, resolveChartType, CHART_TYPES, type ChartType } from "./charts";
+import {
+  aggregateChartRows,
+  chartExportOmissionReason,
+  categoryLinePoints,
+  pointSeries,
+  resolveChartType,
+  CHART_TYPES,
+  type ChartType,
+} from "./charts";
 import { QueryConditionsEditor } from "./QueryConditionsEditor";
-import { type QueryCondition } from "./query-conditions";
+import { queryConditionsForFields, type QueryCondition } from "./query-conditions";
 import { ENTITY_PANEL_MODES, entityModeSwitchPatch, filterEntityPanelRows } from "./entity-panel-modes";
 import { ChartView } from "./chart-view";
 import { ExportMenu } from "../panels/ExportMenu";
 import {
   downloadChartExport,
-  downloadEntityExport,
+  downloadTableExport,
+  type PanelExportReceipt,
   type ExportFormat,
 } from "../panels/export-client";
 
@@ -94,7 +105,7 @@ function inputTypeFor(fieldType: string): string {
   return "text";
 }
 
-export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }): ReactElement {
+export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean; settingsKey?: string }): ReactElement {
   const doc = getEntitySchema();
   const mapping = getEntityMapping();
   const entityKey = props.descriptor.recordKind ?? "";
@@ -121,7 +132,7 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
   // buttons are this same body (schema-openers), so the
   // related panels carry the query option with it.
   // The settings — text filter, conditions, view, chart
-  // type, chart group field — are SAVED WITH THE PANEL (the
+  // type, category, series, measure, and scatter axes — are SAVED WITH THE PANEL (the
   // layout slice's panelSettings, keyed by this descriptor's
   // id; panel-settings.ts): every change dispatches, and a
   // reopen or a reload restores them. The landing view is
@@ -129,11 +140,12 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
   // always has been. Only the query editor's open state is
   // body-local.
   const dispatch = useAppDispatch();
-  const settings = useAppSelector((s) => selectPanelSettings(s, props.descriptor.id));
+  const settingsKey = props.settingsKey ?? props.descriptor.id;
+  const settings = useAppSelector((s) => selectPanelSettings(s, settingsKey));
   const patchSettings = useCallback(
     (patch: Partial<PanelSettings>) =>
-      dispatch(panelSettingsChanged({ panelId: props.descriptor.id, patch })),
-    [dispatch, props.descriptor.id],
+      dispatch(panelSettingsChanged({ panelId: settingsKey, patch })),
+    [dispatch, settingsKey],
   );
   const view = panelSettingsView(settings, "list");
   const mode = settings.mode;
@@ -141,11 +153,14 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
   const chartField = settings.chartField;
   const lookupField = settings.lookupField;
   const filterText = settings.filterText;
-  const conditions: QueryCondition[] = settings.conditions;
   const [queryOpen, setQueryOpen] = useState(true);
   const fieldSet = useMemo(
     () => (entity ? directFieldSet(doc, entity, master, mapping) : null),
     [doc, entity, master, mapping],
+  );
+  const conditions: readonly QueryCondition[] = useMemo(
+    () => queryConditionsForFields(settings.conditions, fieldSet?.fields.map((field) => field.name) ?? []),
+    [settings.conditions, fieldSet],
   );
   const activeLookupField =
     fieldSet?.fields.find((field) => field.name === lookupField)?.name ?? fieldSet?.fields[0]?.name ?? "";
@@ -156,25 +171,38 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
   );
   const keyField = entity ? masterKeyOf(entity) : "id";
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     if (!entity) return;
     setError(null);
     setStatus((s) => (s === "ready" ? s : "loading"));
+    let unauthorized = false;
     try {
       const request = buildDataRequest(base, entity, master);
-      const res = await fetch(request.url, { headers: PANEL_HEADERS, credentials: "include" });
-      if (handleMvcUnauthorized(res.status, base)) return;
-      if (!res.ok) throw new Error(`The MVC app answered ${res.status}.`);
-      const data: unknown = await res.json();
-      const list = Array.isArray(data)
-        ? data
-        : isRowList((data as { rows?: unknown })?.rows)
-          ? ((data as { rows: Row[] }).rows)
-          : null;
-      if (!list) throw new Error("the Schema endpoint answered an unexpected shape");
+      const list = await fetchSharedSchemaRows(
+        queryClient,
+        schemaEntityQueryKey(base, entity.key, master),
+        async () => {
+          const res = await fetch(request.url, { headers: PANEL_HEADERS, credentials: "include" });
+          if (handleMvcUnauthorized(res.status, base)) {
+            unauthorized = true;
+            throw new Error("The session has expired.");
+          }
+          if (!res.ok) throw new Error(`The MVC app answered ${res.status}.`);
+          const data: unknown = await res.json();
+          const result = Array.isArray(data)
+            ? data
+            : isRowList((data as { rows?: unknown })?.rows)
+              ? ((data as { rows: Row[] }).rows)
+              : null;
+          if (!result) throw new Error("the Schema endpoint answered an unexpected shape");
+          return result;
+        },
+        force,
+      );
       setRows(list);
       setStatus("ready");
     } catch (e) {
+      if (unauthorized) return;
       const message = e instanceof Error ? e.message : "unknown error";
       libraryLog("error", `Direct entity load failed for panel ${props.panelId} (${entity.title}): ${message}.`);
       setStatus("error");
@@ -190,24 +218,29 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
   // below). The panel's WRITES never queue: save() posts
   // immediately on its own path, and only the reload after it
   // enqueues.
-  const queuedLoad = useCallback(() => {
-    if (entity) enqueuePanelRefresh(props.panelId, entity.title, () => load());
+  const queuedLoad = useCallback((force = false) => {
+    if (entity) enqueuePanelRefresh(props.panelId, entity.title, () => load(force));
   }, [entity, load, props.panelId]);
+
+  useEffect(() => {
+    if (!entity) return;
+    return subscribeSharedSchemaRows<Row[]>(
+      queryClient,
+      schemaEntityQueryKey(base, entity.key, master),
+      setRows,
+    );
+  }, [base, entity, master]);
 
   useEffect(() => {
     queuedLoad();
   }, [queuedLoad]);
-  useEffect(() => registerPanelHandle(props.panelId, {
-    root: () => rootRef.current,
-    refresh: queuedLoad,
-  }), [props.panelId, queuedLoad]);
 
   // A server-side change to this entity (the WebSocket push)
   // refreshes the panel — through the queue, like every load
   // here.
   useEffect(() => {
     if (!entity) return;
-    return subscribeSchemaChanged(entity.key, queuedLoad);
+    return subscribeSchemaChanged(entity.key, () => queuedLoad(true));
   }, [entity, queuedLoad]);
 
   // The form starts from the master link (when any) and, when
@@ -260,7 +293,7 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
       startAdd();
       // The write itself already executed (immediately, above);
       // the reload it triggers goes through the queue.
-      queuedLoad();
+      queuedLoad(true);
     } catch (e) {
       const message = e instanceof Error ? e.message : "unknown error";
       libraryLog("error", `Direct entity save failed on panel ${props.panelId} (${entity.title}): ${message}.`);
@@ -270,6 +303,95 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
       setSaving(false);
     }
   };
+
+  const related = entity ? relatedEntityEntries(doc, entity.key) : [];
+  const groupField = fieldSet?.fields.some((field) => field.name === chartField)
+    ? chartField
+    : fieldSet?.fields.find((field) => field.type === "text" && !field.isKey)?.name ?? keyField;
+  const numericFields = fieldSet?.fields.filter((field) => isNumericType(field.type)) ?? [];
+  const seriesField = fieldSet?.fields.some(
+    (field) => field.name === settings.chartSeriesField && field.name !== groupField,
+  ) ? settings.chartSeriesField : "";
+  const measureField = numericFields.some((field) => field.name === settings.chartMeasureField)
+    ? settings.chartMeasureField
+    : "";
+  const pointXField = numericFields.some((field) => field.name === settings.chartXField)
+    ? settings.chartXField
+    : numericFields[0]?.name ?? "";
+  const pointYField = numericFields.some(
+    (field) => field.name === settings.chartYField && field.name !== pointXField,
+  )
+    ? settings.chartYField
+    : numericFields.find((field) => field.name !== pointXField)?.name ?? "";
+  const segments = aggregateChartRows(filteredRows, groupField, seriesField, measureField);
+  const points = pointXField && pointYField ? pointSeries(filteredRows, pointXField, pointYField) : [];
+  const available: ChartType[] = [
+    "bar",
+    "line",
+    "pie",
+    ...(numericFields.length >= 2 ? (["point"] as ChartType[]) : []),
+  ];
+  const chartType = resolveChartType({ chartType: chartTypeChoice }, available);
+  const linePoints = categoryLinePoints(segments);
+  const omittedChartReason = chartExportOmissionReason(chartType, seriesField !== "", segments);
+  const includeChartReport = effectiveView === "chart" && omittedChartReason === null;
+  const exportCurrentPanelRef = useRef<(format: ExportFormat) => Promise<PanelExportReceipt>>(
+    async () => {
+      throw new Error("This entity panel is not ready to export.");
+    },
+  );
+  useEffect(() => {
+    exportCurrentPanelRef.current = async (format) => {
+      if (!entity || !fieldSet) throw new Error("This entity panel is not ready to export.");
+      if (status !== "ready") throw new Error("The entity rows are not fully loaded yet.");
+      const columns = fieldSet.fields.map((field) => field.name);
+      const tableRows = filteredRows.map((row) => columns.map((column) => row[column] ?? null));
+      const fileName = includeChartReport
+        ? await downloadChartExport(
+            `${entity.title} by ${groupField}`,
+            chartType,
+            segments.map((segment) => ({
+              label: segment.series ? `${segment.label} — ${segment.series}` : segment.label,
+              value: segment.value,
+            })),
+            columns,
+            tableRows,
+            format,
+          )
+        : await downloadTableExport(entity.title, columns, tableRows, format);
+      return {
+        fileName,
+        rowCount: filteredRows.length,
+        columnCount: columns.length,
+        ...(effectiveView === "chart"
+          ? {
+              chartIncluded: includeChartReport,
+              ...(omittedChartReason ? { chartOmissionReason: omittedChartReason } : {}),
+            }
+          : {}),
+      };
+    };
+  }, [
+    chartType,
+    effectiveView,
+    entity,
+    fieldSet,
+    filteredRows,
+    groupField,
+    includeChartReport,
+    omittedChartReason,
+    segments,
+    status,
+  ]);
+  const exportCurrentPanel = (format: ExportFormat) => exportCurrentPanelRef.current(format);
+
+  useEffect(() => registerPanelHandle(props.panelId, {
+    root: () => rootRef.current,
+    refresh: entity ? () => queuedLoad(true) : undefined,
+    openQuery: entity && fieldSet ? () => setQueryOpen(true) : undefined,
+    exportFormats: entity && fieldSet ? ["xlsx", "docx", "pdf"] : [],
+    exportData: (format) => exportCurrentPanelRef.current(format),
+  }), [entity, fieldSet, props.panelId, queuedLoad]);
 
   if (!entity || !fieldSet) {
     return (
@@ -281,21 +403,6 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
       </section>
     );
   }
-
-  const related = relatedEntityEntries(doc, entity.key);
-  const groupField =
-    chartField || fieldSet.fields.find((f) => f.type === "text" && !f.isKey)?.name || keyField;
-  const segments = groupedCounts(filteredRows.map((r) => (r[groupField] == null ? null : String(r[groupField]))));
-  const numericFields = fieldSet.fields.filter((f) => isNumericType(f.type));
-  const points =
-    numericFields.length >= 2 ? pointSeries(filteredRows, numericFields[0]!.name, numericFields[1]!.name) : [];
-  const available: ChartType[] = [
-    "bar",
-    "pie",
-    ...(points.length > 0 ? (["point", "line"] as ChartType[]) : []),
-  ];
-  const chartType = resolveChartType({ chartType: chartTypeChoice }, available);
-  const linePoints = segments.map((s, i) => ({ x: i, y: s.value }));
 
   return (
     <section ref={rootRef} className="panel-section view-panel-body">
@@ -336,11 +443,16 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
         </div>
       )}
       <PanelStatusLine panelId={props.panelId} />
-      {status === "loading" && <p className="sub">Loading {entity.title}…</p>}
+      {status === "loading" && (
+        <div className="panel-loading-line" role="status" aria-live="polite">
+          <span className="panel-processing-spinner" aria-hidden="true" />
+          <span>Loading {entity.title}…</span>
+        </div>
+      )}
       {status === "error" && (
         <PanelErrorState
           message={error ?? "Could not load the rows."}
-          onRetry={() => enqueuePanelRefresh(props.panelId, entity.title, () => load())}
+          onRetry={() => queuedLoad(true)}
         />
       )}
       {status !== "error" && (
@@ -395,7 +507,7 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
               )}
             </div>
           </form>}
-          <div style={{ display: "flex", gap: 8, margin: "8px 0", flexWrap: "wrap" }}>
+          <div className="panel-toolbar">
             {mode === "view" && (
               <>
                 <button
@@ -443,35 +555,12 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
             <span className="sub">
               {filteredRows.length} of {rows.length} rows
             </span>
-            {/* The subtle download icon (Dec 24, 2026): list
-                view exports the entity's full set; chart view
-                exports the chart REPORT (chart + summary +
-                the full underlying list). */}
             <ExportMenu
               formats={["xlsx", "docx", "pdf"]}
-              tooltip={effectiveView === "chart" ? "Download chart report" : "Download data"}
-              onExport={async (format: ExportFormat) => {
-                const columns = fieldSet.fields.map((f) => f.name);
-                const tableRows = filteredRows.map((r) => columns.map((c) => r[c] ?? null));
-                if (effectiveView === "chart") {
-                  await downloadChartExport(
-                    `${entity.title} by ${groupField}`,
-                    chartType,
-                    segments,
-                    columns,
-                    tableRows,
-                    format,
-                  );
-                } else if (format === "pdf") {
-                  await downloadChartExport(entity.title, chartType, segments, columns, tableRows, "pdf");
-                } else {
-                  await downloadEntityExport(
-                    entity.key,
-                    format,
-                    master ? { field: master.field, value: master.value } : null,
-                  );
-                }
-              }}
+              tooltip={effectiveView === "chart" && omittedChartReason
+                ? `Export all filtered table rows; chart omitted because ${omittedChartReason}.`
+                : "Export all rows matching the active filters"}
+              onExport={exportCurrentPanel}
             />
             {effectiveView === "chart" && (
               <>
@@ -487,19 +576,73 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
                     </option>
                   ))}
                 </select>
-                {(chartType === "bar" || chartType === "pie" || chartType === "line") && (
-                  <select
-                    className="form-select form-select-sm w-auto"
-                    aria-label="Group field"
-                    value={groupField}
-                    onChange={(e) => patchSettings({ chartField: e.target.value })}
-                  >
-                    {fieldSet.fields.map((f) => (
-                      <option key={f.name} value={f.name}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
+                {chartType !== "point" ? (
+                  <>
+                    <label className="d-inline-flex align-items-center gap-1">
+                      <span className="sub">Category</span>
+                      <select
+                        className="form-select form-select-sm w-auto"
+                        aria-label="Chart category field"
+                        value={groupField}
+                        onChange={(e) => patchSettings({ chartField: e.target.value })}
+                      >
+                        {fieldSet.fields.map((field) => (
+                          <option key={field.name} value={field.name}>{field.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="d-inline-flex align-items-center gap-1">
+                      <span className="sub">Series</span>
+                      <select
+                        className="form-select form-select-sm w-auto"
+                        aria-label="Chart series field"
+                        value={seriesField}
+                        onChange={(e) => patchSettings({ chartSeriesField: e.target.value })}
+                      >
+                        <option value="">None</option>
+                        {fieldSet.fields.filter((field) => field.name !== groupField).map((field) => (
+                          <option key={field.name} value={field.name}>{field.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="d-inline-flex align-items-center gap-1">
+                      <span className="sub">Measure</span>
+                      <select
+                        className="form-select form-select-sm w-auto"
+                        aria-label="Chart numeric measure"
+                        value={measureField}
+                        onChange={(e) => patchSettings({ chartMeasureField: e.target.value })}
+                      >
+                        <option value="">Count rows</option>
+                        {numericFields.map((field) => (
+                          <option key={field.name} value={field.name}>{field.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <select
+                      className="form-select form-select-sm w-auto"
+                      aria-label="Chart X-axis field"
+                      value={pointXField}
+                      onChange={(e) => patchSettings({ chartXField: e.target.value })}
+                    >
+                      {numericFields.map((field) => (
+                        <option key={field.name} value={field.name}>{field.name}</option>
+                      ))}
+                    </select>
+                    <select
+                      className="form-select form-select-sm w-auto"
+                      aria-label="Chart Y-axis field"
+                      value={pointYField}
+                      onChange={(e) => patchSettings({ chartYField: e.target.value })}
+                    >
+                      {numericFields.filter((field) => field.name !== pointXField).map((field) => (
+                        <option key={field.name} value={field.name}>{field.name}</option>
+                      ))}
+                    </select>
+                  </>
                 )}
               </>
             )}
@@ -509,7 +652,9 @@ export function DirectEntityBody(props: BodyProps & { dataViewOnly?: boolean }):
               type={chartType}
               segments={chartType === "point" ? undefined : segments}
               points={chartType === "point" ? points : chartType === "line" ? linePoints : undefined}
-              title={`${entity.title} by ${groupField}`}
+              title={chartType === "point"
+                ? `${entity.title}: ${pointYField} by ${pointXField}`
+                : `${entity.title} by ${groupField}${seriesField ? ` and ${seriesField}` : ""}${measureField ? ` — ${measureField}` : " — row count"}`}
             />
           ) : rows.length === 0 ? (
             <p className="sub">No rows yet.</p>

@@ -5,9 +5,20 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>react-view-template</title>
+    <style>
+      html, body, #root { min-height: 100%; margin: 0; }
+      .app-startup-loading { display: flex; min-height: 100vh; align-items: center; justify-content: center; gap: 10px; color: #5b6478; font: 14px "Segoe UI", sans-serif; }
+      .app-startup-spinner { width: 18px; height: 18px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: rvt-startup-spin .8s linear infinite; }
+      @keyframes rvt-startup-spin { to { transform: rotate(360deg); } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="app-startup-loading" role="status" aria-live="polite">
+        <span class="app-startup-spinner" aria-hidden="true"></span>
+        <span>Loading React View Template…</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

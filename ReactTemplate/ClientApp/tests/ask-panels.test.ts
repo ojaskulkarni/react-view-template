@@ -11,7 +11,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   addressablePanels,
   executeDirective,
+  exportPanelData,
+  invokePanelToolbarAction,
   registerPanelHandle,
+  subscribePanelHandles,
   type OpenPanelInfo,
 } from "../src/agent/ask-panels";
 import {
@@ -21,7 +24,7 @@ import {
   verbsForCategory,
   type FormFieldModel,
 } from "../src/agent/ask-core";
-import { facadeRef, isPanelDirty, setPanelDirty } from "../src/panels/facade";
+import { facadeRef, isPanelDirty, setPanelDirty, subscribePanelDirty } from "../src/panels/facade";
 import type { PanelEngineFacade, ViewPanelDescriptor } from "../src/panels/engine";
 
 // ------------------------------------------------------------ fake facade
@@ -100,6 +103,22 @@ beforeEach(() => {
 afterEach(() => {
   facadeRef.current = null;
   setPanelDirty("mvc-edit-users-3", false);
+});
+
+describe("panel dirty state notifications", () => {
+  test("header subscribers learn when an edit becomes dirty or clean", () => {
+    const seen: boolean[] = [];
+    const unsubscribe = subscribePanelDirty(() => seen.push(isPanelDirty("dirty-panel")));
+    try {
+      setPanelDirty("dirty-panel", true);
+      setPanelDirty("dirty-panel", true);
+      setPanelDirty("dirty-panel", false);
+      expect(seen).toEqual([true, false]);
+    } finally {
+      setPanelDirty("dirty-panel", false);
+      unsubscribe();
+    }
+  });
 });
 
 // ------------------------------------------------------------- creation
@@ -349,5 +368,52 @@ describe("save, cancel, close (UC-11, UC-12, UC-13)", () => {
     expect(outcome.ok).toBe(true);
     expect(refreshed).toBe(1);
     unregister();
+  });
+
+  test("header actions call the registered panel's real query, refresh, and export callbacks", async () => {
+    const actions: string[] = [];
+    let notifications = 0;
+    const unsubscribe = subscribePanelHandles(() => notifications++);
+    const unregister = registerPanelHandle("view-mvc-users", {
+      root: () => FAKE_ROOT,
+      openQuery: () => actions.push("query"),
+      refresh: () => actions.push("refresh"),
+      exportFormats: ["xlsx"],
+      exportData: async (format) => {
+        actions.push(`export:${format}`);
+        return { fileName: "users.xlsx", rowCount: 3, columnCount: 2 };
+      },
+    });
+    try {
+      expect(await invokePanelToolbarAction("view-mvc-users", "editQuery")).toBe(true);
+      expect(await invokePanelToolbarAction("view-mvc-users", "refresh")).toBe(true);
+      expect(await invokePanelToolbarAction("view-mvc-users", "export", "xlsx")).toBe(true);
+      expect(actions).toEqual(["query", "refresh", "export:xlsx"]);
+      expect(await invokePanelToolbarAction("view-mvc-users", "export", "pdf")).toBe(false);
+      expect(await exportPanelData("view-mvc-users", "xlsx")).toEqual({
+        fileName: "users.xlsx",
+        rowCount: 3,
+        columnCount: 2,
+      });
+      expect(notifications).toBeGreaterThanOrEqual(1);
+    } finally {
+      unregister();
+      unsubscribe();
+    }
+  });
+
+  test("an export callback failure remains a failure and never produces a receipt", async () => {
+    const unregister = registerPanelHandle("view-mvc-users", {
+      root: () => FAKE_ROOT,
+      exportFormats: ["pdf"],
+      exportData: async () => {
+        throw new Error("Export failed (503).");
+      },
+    });
+    try {
+      await expect(exportPanelData("view-mvc-users", "pdf")).rejects.toThrow("Export failed (503).");
+    } finally {
+      unregister();
+    }
   });
 });

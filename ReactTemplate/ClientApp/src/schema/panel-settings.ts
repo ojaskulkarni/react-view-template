@@ -23,8 +23,11 @@
 //   - chartType — the chosen chart type (a plain string here;
 //     the bodies resolve it against the types they can render
 //     via charts.ts' resolveChartType, as they already do);
-//   - chartField — the direct entity panel's chart group
-//     field ("" = the panel's default grouping);
+//   - chartField — the direct entity panel's category field and
+//     the predefined chart's numeric value field;
+//   - chartSeriesField / chartMeasureField — the direct entity
+//     chart's optional series and numeric sum (blank measure = row count);
+//   - chartXField / chartYField — the direct entity scatter axes;
 //   - monthFilter — the chart panel's group lens (the month
 //     a legend click filtered the list to; "" = show all).
 // NOT saved, deliberately: the query editor's OPEN state and
@@ -72,7 +75,13 @@ export interface PanelSettings {
   conditions: QueryCondition[];
   view: "list" | "chart" | null;
   chartType: string;
+  /** Category field for direct-entity charts; numeric value field
+   * for the predefined monthly charts. */
   chartField: string;
+  chartSeriesField: string;
+  chartMeasureField: string;
+  chartXField: string;
+  chartYField: string;
   monthFilter: string;
 }
 
@@ -87,6 +96,10 @@ export const DEFAULT_PANEL_SETTINGS: PanelSettings = {
   view: null,
   chartType: "bar",
   chartField: "",
+  chartSeriesField: "",
+  chartMeasureField: "",
+  chartXField: "",
+  chartYField: "",
   monthFilter: "",
 };
 
@@ -131,6 +144,10 @@ export function sanitizePanelSettings(value: unknown): PanelSettings {
     view: value.view === "chart" || value.view === "list" ? value.view : null,
     chartType: asString(value.chartType) || DEFAULT_PANEL_SETTINGS.chartType,
     chartField: asString(value.chartField),
+    chartSeriesField: asString(value.chartSeriesField),
+    chartMeasureField: asString(value.chartMeasureField),
+    chartXField: asString(value.chartXField),
+    chartYField: asString(value.chartYField),
     monthFilter: asString(value.monthFilter),
   };
 }

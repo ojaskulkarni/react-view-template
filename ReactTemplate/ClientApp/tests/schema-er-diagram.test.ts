@@ -4,6 +4,7 @@
 // the bundled canonical schema.
 
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { getEntitySchema } from "../src/schema/entity-schema";
 import { buildNeighborhood, neighborKeys, searchEntities } from "../src/schema/er-diagram-core";
 import { PANEL_REGISTRY, registryPanel } from "../src/store/layoutSlice";
@@ -90,5 +91,10 @@ describe("er-diagram: panel registration", () => {
       panelId: "er-diagram",
     });
     expect(PANEL_REGISTRY.map((p) => p.panelId)).toContain("er-diagram");
+  });
+
+  test("its selected entity data view shares direct-panel filter settings", () => {
+    const source = readFileSync(new URL("../src/schema/er-diagram.tsx", import.meta.url), "utf8");
+    expect(source).toContain("settingsKey={directEntityPanelId(selectedKey, null)}");
   });
 });

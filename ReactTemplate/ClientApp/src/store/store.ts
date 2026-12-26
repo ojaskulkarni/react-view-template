@@ -43,9 +43,9 @@ import uiReducer from "./uiSlice";
 import { registerRefreshQueueHost } from "../panels/refresh-queue";
 import { setCurrentShellVisibility } from "../panels/shell-visibility";
 
-// CJS/ESM interop: redux-persist/lib/storage is Babel-transpiled CJS
-// (`exports.__esModule = true; exports.default = ...`), which Vite 8 /
-// Node ESM imports as `{ default: WebStorage }` without unwrapping.
+// CJS/ESM interop: redux-persist's Babel-transpiled storage and
+// autoMergeLevel2 subpaths can arrive in Vite 8 as
+// `{ default: export }` namespaces instead of the exported value.
 const storage: WebStorage =
   typeof (rawStorage as Partial<WebStorage>).getItem === "function"
     ? rawStorage
@@ -65,6 +65,27 @@ const rootReducer = combineReducers({
  * name it without a circular reference through the store). */
 export type RootState = ReturnType<typeof rootReducer>;
 
+type StateReconciler = Exclude<
+  NonNullable<PersistConfig<RootState>["stateReconciler"]>,
+  false
+>;
+
+function isStateReconciler(value: unknown): value is StateReconciler {
+  return typeof value === "function";
+}
+
+/** redux-persist's CJS subpath can arrive through Vite as a
+ * `{ default: function }` namespace instead of the function. */
+export function resolvePersistStateReconciler(value: unknown): StateReconciler {
+  if (isStateReconciler(value)) return value;
+  if (typeof value === "object" && value !== null && "default" in value && isStateReconciler(value.default)) {
+    return value.default;
+  }
+  throw new Error("redux-persist autoMergeLevel2 did not resolve to a callable reconciler.");
+}
+
+const stateReconciler = resolvePersistStateReconciler(autoMergeLevel2);
+
 const persistConfig: PersistConfig<RootState> = {
   key: "rvt-layout",
   version: 1,
@@ -83,13 +104,7 @@ const persistConfig: PersistConfig<RootState> = {
   // the slice's initial state. New layout fields are therefore
   // safe to add without a persist version bump, as long as
   // their initial values are the right defaults for old users.
-  // (The cast: autoMergeLevel2's shipped typings predate the
-  // generic PersistConfig signature and otherwise poison the
-  // store's state type; the runtime function is the library's
-  // own reconciler, used exactly as documented.)
-  stateReconciler: autoMergeLevel2 as unknown as NonNullable<
-    PersistConfig<RootState>["stateReconciler"]
-  >,
+  stateReconciler,
 };
 
 const persistedReducer = persistReducer(persistConfig, rootReducer);

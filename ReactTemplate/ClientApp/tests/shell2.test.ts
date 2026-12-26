@@ -8,6 +8,7 @@
 // (binding.tsx): neither has pure logic to pin here.
 
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import uiReducer, {
   LAUNCHER_DRAWER_KEEP_PX,
   clampLauncherDrawerPosition,
@@ -85,6 +86,19 @@ describe("the drawer position (ui slice)", () => {
     expect(selectLauncherDrawerPos({ ui: moved })).toEqual({
       x: BOUNDS.viewportWidth - LAUNCHER_DRAWER_KEEP_PX,
       y: 40,
+    });
+  });
+
+  describe("the startup loading indicator", () => {
+    test("the static HTML and Redux rehydration fallback both show a processing icon", () => {
+      const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+      const entry = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
+      const styles = readFileSync(new URL("../src/styles/shell.css", import.meta.url), "utf8");
+      expect(html).toContain('class="app-startup-loading"');
+      expect(html).toContain('class="app-startup-spinner"');
+      expect(entry).toContain("Loading saved workspace");
+      expect(entry).toContain('className="app-startup-spinner"');
+      expect(styles).toContain(".app-startup-spinner");
     });
   });
 

@@ -249,7 +249,8 @@ describe("the Back placement, structurally", () => {
   const launcherSrc = readFileSync(new URL("../src/panels/Launcher.tsx", import.meta.url), "utf8");
 
   test("the binding renders the header Back through the placement rule, with no mode gate", () => {
-    expect(bindingSrc).toContain("panelHeaderBackApplies(activePanel?.api.location.type");
+    expect(bindingSrc).toContain("panelHeaderActionsFor({");
+    expect(bindingSrc).toContain("hasBackTarget: Boolean(backTargetId)");
     expect(bindingSrc).not.toContain("singleMode");
   });
 

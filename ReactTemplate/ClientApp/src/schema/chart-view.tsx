@@ -15,9 +15,9 @@
 // (axis line + gridlines + the nice round-number scale from
 // charts.ts niceAxisTicks) — the first cut drew bars and dots
 // with no scale at all, so point charts floated unlabeled.
-// The legend lists the segments (swatch + label + value) for
-// every chart type that carries segments, pie included; a
-// points-only scatter has no categories to list.
+// The legend lists categories for single-series charts and
+// series totals for mapped multi-series charts; a points-only
+// scatter has no categories to list.
 
 import type { ReactElement } from "react";
 import {
@@ -116,48 +116,71 @@ function CategoryLabels(props: { labels: readonly string[]; centers: readonly nu
 }
 
 function BarChart(props: { segments: readonly ChartSegment[] }): ReactElement {
+  const multiSeries = props.segments.some((segment) => segment.series !== undefined);
+  const categories = multiSeries
+    ? [...new Set(props.segments.map((segment) => segment.label))]
+    : props.segments.map((segment) => segment.label);
+  const series = multiSeries
+    ? [...new Set(props.segments.map((segment) => segment.series ?? ""))]
+    : [""];
   const values = props.segments.map((s) => s.value);
   // Bars measure from zero: the domain always spans it, and
   // the axis line sits ON the zero line (not the plot bottom)
   // when negative values pull it up into the plot.
   const axis = niceAxisTicks(Math.min(0, ...values), Math.max(0, ...values), 4);
   const zeroY = yFor(axis, 0);
-  const slot = PLOT_W / Math.max(1, props.segments.length);
-  const centers = props.segments.map((_, i) => AXIS_LEFT + i * slot + slot / 2);
+  const slot = PLOT_W / Math.max(1, categories.length);
+  const centers = categories.map((_, i) => AXIS_LEFT + i * slot + slot / 2);
+  const barWidth = Math.max(2, (slot - 10) / series.length - 3);
+  const clusterWidth = series.length * barWidth + (series.length - 1) * 3;
   return (
     <g>
       <YAxis axis={axis} />
       <line x1={AXIS_LEFT} y1={zeroY} x2={WIDTH - AXIS_RIGHT} y2={zeroY} stroke={AXIS_LINE} strokeWidth={1} />
-      {props.segments.map((segment, i) => {
-        const top = yFor(axis, Math.max(0, segment.value));
-        const bottom = yFor(axis, Math.min(0, segment.value));
-        return (
-          <g key={segment.label}>
-            <rect
-              x={AXIS_LEFT + i * slot + 4}
-              y={top}
-              width={Math.max(2, slot - 8)}
-              height={Math.max(0, bottom - top)}
-              fill={colorAt(i)}
-            />
-            <text
-              x={centers[i]}
-              y={segment.value >= 0 ? top - 3 : bottom + 10}
-              textAnchor="middle"
-              fontSize={9}
-            >
-              {segment.value}
-            </text>
-          </g>
-        );
-      })}
-      <CategoryLabels labels={props.segments.map((s) => s.label)} centers={centers} />
+      {categories.map((category, categoryIndex) => (
+        <g key={category}>
+          {series.map((seriesName, seriesIndex) => {
+            const segment = props.segments.find(
+              (item) => item.label === category && (item.series ?? "") === seriesName,
+            );
+            if (!segment) return null;
+            const top = yFor(axis, Math.max(0, segment.value));
+            const bottom = yFor(axis, Math.min(0, segment.value));
+            const x = AXIS_LEFT + categoryIndex * slot + (slot - clusterWidth) / 2 + seriesIndex * (barWidth + 3);
+            return (
+              <g key={seriesName}>
+                <rect
+                  x={x}
+                  y={top}
+                  width={barWidth}
+                  height={Math.max(0, bottom - top)}
+                  fill={colorAt(multiSeries ? seriesIndex : categoryIndex)}
+                />
+                {(series.length === 1 || barWidth >= 24) && (
+                  <text
+                    x={x + barWidth / 2}
+                    y={segment.value >= 0 ? top - 3 : bottom + 10}
+                    textAnchor="middle"
+                    fontSize={9}
+                  >
+                    {segment.value}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </g>
+      ))}
+      <CategoryLabels labels={categories} centers={centers} />
     </g>
   );
 }
 
 function PieChart(props: { segments: readonly ChartSegment[] }): ReactElement {
-  const slices = pieSlices(props.segments);
+  const slices = pieSlices(props.segments.map((segment) => ({
+    ...segment,
+    label: segment.series === undefined ? segment.label : `${segment.label} — ${segment.series}`,
+  })));
   const cx = WIDTH / 2;
   const cy = HEIGHT / 2;
   const r = Math.min(WIDTH, HEIGHT) / 2 - 10;
@@ -199,12 +222,18 @@ function PointChart(props: {
   // Scatter mode (no segments): both axes are numeric scales.
   const segments =
     props.segments && props.segments.length === points.length ? props.segments : undefined;
+  const labeledCategories = points.every((point) => point.label !== undefined)
+    ? [...new Set(points.map((point) => point.label!))]
+    : segments?.map((segment) => segment.label);
+  const categoryIndexes = labeledCategories
+    ? new Map(labeledCategories.map((label, index) => [label, index]))
+    : null;
   const yAxis = niceAxisTicks(
     Math.min(...points.map((p) => p.y)),
     Math.max(...points.map((p) => p.y)),
     4,
   );
-  const xAxis = segments
+  const xAxis = categoryIndexes
     ? null
     : niceAxisTicks(
         Math.min(...points.map((p) => p.x)),
@@ -212,19 +241,37 @@ function PointChart(props: {
         4,
       );
   const cxFor = (point: ChartPoint, i: number): number => {
-    if (segments) {
-      return points.length === 1 ? AXIS_LEFT + PLOT_W / 2 : AXIS_LEFT + (i / (points.length - 1)) * PLOT_W;
+    if (categoryIndexes && labeledCategories) {
+      const label = point.label ?? segments?.[i]?.label ?? "";
+      const index = categoryIndexes.get(label) ?? 0;
+      return labeledCategories.length === 1
+        ? AXIS_LEFT + PLOT_W / 2
+        : AXIS_LEFT + (index / (labeledCategories.length - 1)) * PLOT_W;
     }
     const axis = xAxis!;
     return AXIS_LEFT + ((point.x - axis.min) / (axis.max - axis.min)) * PLOT_W;
   };
-  const scaled = points.map((p, i) => ({ cx: cxFor(p, i), cy: yFor(yAxis, p.y) }));
+  const scaled = points.map((point, index) => ({
+    point,
+    index,
+    cx: cxFor(point, index),
+    cy: yFor(yAxis, point.y),
+  }));
+  const seriesNames = [...new Set(points.map((point) => point.series ?? ""))];
+  const seriesIndexes = new Map(seriesNames.map((name, index) => [name, index]));
   return (
     <g>
       <YAxis axis={yAxis} />
       <line x1={AXIS_LEFT} y1={PLOT_BOTTOM} x2={WIDTH - AXIS_RIGHT} y2={PLOT_BOTTOM} stroke={AXIS_LINE} strokeWidth={1} />
-      {segments ? (
-        <CategoryLabels labels={segments.map((s) => s.label)} centers={scaled.map((p) => p.cx)} />
+      {labeledCategories ? (
+        <CategoryLabels
+          labels={labeledCategories}
+          centers={labeledCategories.map((_, index) =>
+            labeledCategories.length === 1
+              ? AXIS_LEFT + PLOT_W / 2
+              : AXIS_LEFT + (index / (labeledCategories.length - 1)) * PLOT_W,
+          )}
+        />
       ) : (
         <g className="chart-x-labels">
           {xAxis!.ticks.map((tick) => (
@@ -242,27 +289,59 @@ function PointChart(props: {
           ))}
         </g>
       )}
-      {props.line && scaled.length > 1 && (
-        <polyline
-          points={scaled.map((p) => `${p.cx},${p.cy}`).join(" ")}
-          fill="none"
-          stroke={colorAt(0)}
-          strokeWidth={1.5}
-        />
-      )}
+      {props.line && seriesNames.map((seriesName, seriesIndex) => {
+        const line = scaled
+          .filter((point) => (point.point.series ?? "") === seriesName)
+          .sort((a, b) => a.point.x - b.point.x);
+        return line.length > 1 ? (
+          <polyline
+            key={seriesName}
+            points={line.map((point) => `${point.cx},${point.cy}`).join(" ")}
+            fill="none"
+            stroke={colorAt(seriesIndexes.get(seriesName) ?? seriesIndex)}
+            strokeWidth={1.5}
+          />
+        ) : null;
+      })}
       {scaled.map((p, i) => (
         <circle
-          key={i}
+          key={`${p.point.series ?? ""}-${p.point.label ?? i}`}
           cx={p.cx}
           cy={p.cy}
           r={props.line ? 2.5 : 3}
-          fill={segments ? colorAt(i) : colorAt(0)}
+          fill={p.point.series !== undefined
+            ? colorAt(seriesIndexes.get(p.point.series) ?? 0)
+            : segments
+              ? colorAt(i)
+              : colorAt(0)}
         >
-          <title>{segments ? `${segments[i]!.label}: ${segments[i]!.value}` : `${points[i]!.x}, ${points[i]!.y}`}</title>
+          <title>
+            {p.point.label !== undefined
+              ? `${p.point.label}${p.point.series ? ` — ${p.point.series}` : ""}: ${p.point.y}`
+              : segments
+                ? `${segments[i]!.label}: ${segments[i]!.value}`
+                : `${points[i]!.x}, ${points[i]!.y}`}
+          </title>
         </circle>
       ))}
     </g>
   );
+}
+
+function legendForSegments(segments: readonly ChartSegment[], type: ChartType): ChartSegment[] {
+  if (!segments.some((segment) => segment.series !== undefined)) return [...segments];
+  if (type === "pie") {
+    return segments.map((segment) => ({
+      ...segment,
+      label: `${segment.label} — ${segment.series ?? ""}`,
+    }));
+  }
+  const totals = new Map<string, number>();
+  for (const segment of segments) {
+    const series = segment.series ?? "";
+    totals.set(series, (totals.get(series) ?? 0) + segment.value);
+  }
+  return [...totals].map(([label, value]) => ({ label: label || "(blank)", value }));
 }
 
 /** Render one chart. Bar/pie draw from `segments`; line/point
@@ -288,17 +367,25 @@ export function ChartView(props: {
 }): ReactElement {
   const segments = props.segments ?? [];
   const points = props.points ?? [];
+  const legend = legendForSegments(segments, props.type);
+  const invalidPie = props.type === "pie" && segments.some((segment) => segment.value < 0);
   const empty =
-    props.type === "bar" || props.type === "pie"
+    invalidPie ||
+    (props.type === "pie"
       ? segments.length === 0 || segmentsTotal(segments) <= 0
-      : points.length === 0;
+      : props.type === "bar"
+        ? segments.length === 0
+        : points.length === 0);
+  const emptyMessage = invalidPie
+    ? "Pie charts cannot display negative values. Choose bar, line, or point."
+    : "No data to chart.";
   return (
     <div className="chart-view">
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={props.title ?? "Chart"} style={{ width: "100%", maxWidth: 480 }}>
         {props.title ? <title>{props.title}</title> : null}
         {empty ? (
           <text x={WIDTH / 2} y={HEIGHT / 2} textAnchor="middle" fontSize={11}>
-            No data to chart.
+            {emptyMessage}
           </text>
         ) : props.type === "bar" ? (
           <BarChart segments={segments} />
@@ -308,9 +395,9 @@ export function ChartView(props: {
           <PointChart points={points} line={props.type === "line"} segments={segments} />
         )}
       </svg>
-      {segments.length > 0 && (
+      {legend.length > 0 && (
         <ul className="chart-legend sub" style={{ fontSize: 12 }}>
-          {segments.map((segment, i) =>
+          {legend.map((segment, i) =>
             props.onSegmentSelect ? (
               <li key={segment.label}>
                 <button

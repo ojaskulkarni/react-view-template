@@ -43,30 +43,107 @@
 .launcher-layout > button, .launcher-layout .dropdown-toggle { width: 100%; border: 1px solid var(--line); background: #fff;
   color: var(--ink); border-radius: 999px; padding: 9px 16px; cursor: pointer; min-height: 42px; font: inherit; }
 .launcher-layout > button:hover, .launcher-layout .dropdown-toggle:hover { background: var(--ui-hover-bg); }
-.launcher-layout .dropdown-menu.show { max-height: min(60vh, 360px); overflow-y: auto; }
+.launcher-layout-menu {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 1000;
+  display: none;
+  margin-bottom: 4px;
+  padding: 8px 0;
+  color: var(--ink);
+  text-align: left;
+  list-style: none;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--card-shadow);
+}
+.launcher-layout-menu.show { display: block; max-height: min(60vh, 360px); overflow-y: auto; }
+.launcher-layout-menu .dropdown-item:focus-visible {
+  outline: 3px solid var(--ui-accent);
+  outline-offset: -3px;
+  position: relative;
+  z-index: 1;
+}
+.launcher-keyboard-help {
+  padding: 7px 12px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.launcher-open .list-group-item.active {
+  border-left: 4px solid var(--ui-accent);
+  font-weight: 700;
+}
+.launcher-open .list-group-item:focus-visible {
+  outline: 3px solid var(--ui-accent);
+  outline-offset: 1px;
+  position: relative;
+  z-index: 1;
+}
 
 /* Panel surface — the desktop area. Dockview's root fills it. */
 .panel-surface { flex: 1; min-width: 0; position: relative; background: #fff;
   border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
   box-shadow: var(--card-shadow); }
 .panel-surface > div { height: 100%; }
+.panel-surface:focus-visible { outline: 3px solid var(--ui-accent); outline-offset: -4px; }
 
 /* Panel bodies scroll inside the panel, never the page. */
 .view-panel { height: 100%; overflow: auto; padding: 12px; }
 .view-panel-body { margin-bottom: 0; }
+.panel-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.panel-toolbar .sub { margin: 0; }
+.panel-toolbar .form-control,
+.panel-toolbar .form-select { min-height: 30px; }
 
 /* The framework header-action slot: the template's maximize /
-   close pair. */
-.rvt-header-actions { display: flex; gap: 2px; align-items: center; height: 100%; }
+   close pair plus a compact overflow menu for panel actions. */
+.rvt-header-actions { position: relative; display: flex; gap: 2px; align-items: center; height: 100%; overflow: visible; }
 .rvt-header-actions button { border: 0; background: transparent; color: inherit; cursor: pointer;
   width: 28px; height: 28px; border-radius: 6px; font-size: 13px; line-height: 1;
-  display: inline-flex; align-items: center; justify-content: center; }
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background-color .12s ease, color .12s ease, outline-color .12s ease; }
 .rvt-header-actions button:hover { background: var(--ui-hover-bg); }
-.rvt-header-actions button:disabled { opacity: .4; cursor: default; }
+.rvt-header-actions button:focus-visible,
+.rvt-header-menu-items button:focus-visible { outline: 3px solid var(--ui-accent); outline-offset: 1px; z-index: 1; }
+.rvt-header-actions button:disabled,
+.rvt-header-menu-items button:disabled { opacity: .42; cursor: not-allowed; }
 /* The single-mode Back button (PanelHost 0.6.0): a labeled
    button, not an icon — it takes its natural width beside the
    maximize/close pair instead of the pair's fixed 28px box. */
-.rvt-header-actions .rvt-header-back { width: auto; padding: 0 8px; font-size: 12px; white-space: nowrap; }
+.rvt-header-actions .rvt-header-back { width: 28px; padding: 0; font-size: 17px; white-space: nowrap; }
+.rvt-header-menu { position: relative; display: inline-flex; }
+.rvt-header-menu-items {
+  position: fixed;
+  z-index: 2000;
+  min-width: 190px;
+  max-height: min(60vh, 360px, calc(100dvh - 16px));
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: var(--card-shadow);
+}
+.rvt-header-menu-items button {
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  text-align: left;
+}
+.rvt-header-error { max-width: 180px; color: #b91c1c; font-size: 10px; line-height: 1.2; }
 
 /* Launcher toggle + drawer (App.tsx): whenever a panel is
    open, the host renders no launcher column — the placement is
@@ -312,6 +389,13 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
   border-top-color: transparent;
   animation: panel-processing-spin 0.8s linear infinite;
 }
+.panel-loading-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 8px 0;
+  color: var(--muted);
+}
 @keyframes panel-processing-spin {
   to { transform: rotate(360deg); }
 }
@@ -335,6 +419,9 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
 .ask-panel { max-width: 100%; font-size: 0.95em; }
 .ask-panel form { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 8px; }
 .ask-panel input[type="text"] { flex: 1 1 auto; min-width: 0; }
+.ask-voice-note,
+.ask-voice-pending { flex-basis: 100%; margin: 2px 0; font-size: 12px; }
+.ask-voice-pending { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .ask-panel-log { margin: 0.5rem 0 0; padding: 0; list-style: none; }
 .ask-panel-log li { margin: 0.25rem 0; font-size: 0.92em; }
 .ask-panel-log .ask-user { font-weight: 600; }
@@ -362,9 +449,48 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
 .rvt-tab-tint.tab-tint-mvc { background: #dbeafe; }
 .rvt-tab-tint.tab-tint-direct { background: #dcfce7; }
 .panel-surface .dv-tab:has(> .tab-tint-mvc) { background: #dbeafe; }
-.panel-surface .dv-tab:is([aria-selected="true"], .dv-active-tab):has(> .tab-tint-mvc) { background: #bfdbfe; }
+.panel-surface .dv-tab:is([aria-selected="true"], .dv-active-tab):has(> .tab-tint-mvc) {
+  background: #bfdbfe;
+  color: #1e3a8a;
+  font-weight: 700;
+  box-shadow: inset 0 -2px #1d4ed8;
+}
 .panel-surface .dv-tab:has(> .tab-tint-direct) { background: #dcfce7; }
-.panel-surface .dv-tab:is([aria-selected="true"], .dv-active-tab):has(> .tab-tint-direct) { background: #bbf7d0; }
+.panel-surface .dv-tab:is([aria-selected="true"], .dv-active-tab):has(> .tab-tint-direct) {
+  background: #bbf7d0;
+  color: #14532d;
+  font-weight: 700;
+  box-shadow: inset 0 -2px #15803d;
+}
+.panel-surface .dv-tab:is([aria-selected="true"], .dv-active-tab):not(:has(> .tab-tint-mvc, > .tab-tint-direct)) {
+  font-weight: 700;
+  box-shadow: inset 0 -2px var(--ui-accent);
+}
+.panel-surface .dv-tab:hover { filter: brightness(.97); }
+.panel-surface .dv-tab:focus-visible {
+  outline: 3px solid var(--ui-accent);
+  outline-offset: -3px;
+  position: relative;
+  z-index: 2;
+}
+
+.app-startup-loading {
+  display: flex;
+  min-height: 100vh;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.app-startup-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: panel-processing-spin 0.8s linear infinite;
+}
 
 /* Ask voice controls (Dec 24, 2026): the mic + speaker buttons
    sit in the Ask form's row. */
@@ -390,6 +516,15 @@ tr.attachment-row > td { background: var(--ui-surface-alt); }
 .export-icon-btn:hover {
   color: var(--bs-body-color, #212529);
   background: rgba(127, 127, 127, 0.12);
+}
+.export-error {
+  display: block;
+  max-width: 220px;
+  margin-top: 3px;
+  color: #b91c1c;
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: normal;
 }
 /* The format list is a Bootstrap dropdown-menu since
    PanelHost 0.6.0 (end-aligned — the control sits at the

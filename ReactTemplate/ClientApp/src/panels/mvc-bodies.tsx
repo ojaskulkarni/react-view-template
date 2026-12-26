@@ -81,6 +81,7 @@
 // else.
 
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { shallowEqual } from "react-redux";
 import DOMPurify from "dompurify";
 import type { BodyProps } from "./bodies";
 import { facadeRef, setPanelDirty } from "./facade";
@@ -112,6 +113,12 @@ import {
 } from "../store/panelDataSlice";
 import { parseValidationErrors } from "../agent/ask-core";
 import { readFormFields, registerPanelHandle } from "../agent/ask-panels";
+import {
+  downloadTableExport,
+  readDisplayedTable,
+  type ExportFormat,
+  type PanelExportReceipt,
+} from "./export-client";
 import { libraryLog } from "../store/log";
 import { panelStatusText, selectPanelStatus } from "../store/refreshQueueSlice";
 
@@ -167,7 +174,10 @@ export function PanelProcessingOverlay(props: { panelId: string }): ReactElement
  * refresh runs under SCHEMA_QUEUE_KEY, Ask runs under
  * ASK_QUEUE_KEY). */
 export function PanelStatusLine(props: { panelId: string; queueKey?: string }): ReactElement {
-  const status = useAppSelector((s) => selectPanelStatus(s, props.queueKey ?? props.panelId));
+  const status = useAppSelector(
+    (s) => selectPanelStatus(s, props.queueKey ?? props.panelId),
+    shallowEqual,
+  );
   return (
     <div className={`panel-status-line panel-status-${status.phase}`} role="status">
       {panelStatusText(status)}
@@ -214,6 +224,7 @@ export function MvcMasterBody(props: BodyProps): ReactElement {
     entityKey ? mvcEntityFor(entityKey) : undefined,
   );
   const queryRef = useRef("");
+  const cacheKeyRef = useRef("");
   const entityRef = useRef(entity);
   const rootRef = useRef<HTMLElement | null>(null);
 
@@ -236,6 +247,7 @@ export function MvcMasterBody(props: BodyProps): ReactElement {
         // fetches the complete result set — no take parameter.
         const url = mvcEntityMasterUrl(base, resolved, query);
         key = panelCacheKey(props.panelId, url);
+        cacheKeyRef.current = key;
         // Serve from state: a ready cache entry IS the panel's
         // data — no fetch, no loading flag, no indicator.
         const cached = selectPanelEntry(store.getState(), key);
@@ -300,6 +312,28 @@ export function MvcMasterBody(props: BodyProps): ReactElement {
     return registerPanelHandle(props.panelId, {
       root: () => rootRef.current,
       refresh: () => load(queryRef.current),
+      exportFormats: ["xlsx", "docx", "pdf"],
+      exportData: async (format: ExportFormat): Promise<PanelExportReceipt> => {
+        if (
+          status !== "ready" ||
+          (cacheKeyRef.current !== "" && selectPanelLoading(store.getState(), cacheKeyRef.current))
+        ) {
+          throw new Error("The current results are not fully loaded yet.");
+        }
+        const displayed = rootRef.current ? readDisplayedTable(rootRef.current) : null;
+        if (!displayed) throw new Error("There is no loaded results table to export.");
+        const fileName = await downloadTableExport(
+          entityRef.current?.title ?? "MVC results",
+          displayed.columns,
+          displayed.rows,
+          format,
+        );
+        return {
+          fileName,
+          rowCount: displayed.rows.length,
+          columnCount: displayed.columns.length,
+        };
+      },
       openFirstRecord: () => {
         const first = rootRef.current?.querySelector<HTMLElement>("[data-open-edit]");
         if (!first || !entityKey) return null;
@@ -310,7 +344,7 @@ export function MvcMasterBody(props: BodyProps): ReactElement {
         return name ?? `${entityKey} ${id}`;
       },
     });
-  }, [props.panelId, load]);
+  }, [props.panelId, load, status]);
 
   const onSubmit = (e: React.FormEvent<HTMLDivElement>) => {
     const form = (e.target as HTMLElement).closest<HTMLFormElement>("form[data-mvc-search]");

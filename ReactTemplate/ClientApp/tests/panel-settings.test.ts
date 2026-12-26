@@ -70,6 +70,10 @@ describe("sanitizePanelSettings", () => {
     expect(s.view).toBeNull();
     expect(s.chartType).toBe("bar");
     expect(s.chartField).toBe("");
+    expect(s.chartSeriesField).toBe("");
+    expect(s.chartMeasureField).toBe("");
+    expect(s.chartXField).toBe("");
+    expect(s.chartYField).toBe("");
     expect(s.monthFilter).toBe("");
   });
 
@@ -81,6 +85,10 @@ describe("sanitizePanelSettings", () => {
       view: "sideways",
       chartType: "",
       chartField: "status",
+      chartSeriesField: "category",
+      chartMeasureField: "amount",
+      chartXField: "period_id",
+      chartYField: "forecast",
       monthFilter: "2026-12",
     });
     expect(s.mode).toBe("view");
@@ -89,6 +97,10 @@ describe("sanitizePanelSettings", () => {
     expect(s.view).toBeNull();
     expect(s.chartType).toBe("bar");
     expect(s.chartField).toBe("status");
+    expect(s.chartSeriesField).toBe("category");
+    expect(s.chartMeasureField).toBe("amount");
+    expect(s.chartXField).toBe("period_id");
+    expect(s.chartYField).toBe("forecast");
     expect(s.monthFilter).toBe("2026-12");
   });
 
@@ -160,6 +172,8 @@ describe("the layout slice's saved settings", () => {
     const s = initLayout();
     expect(s.panelSettings).toEqual({});
     expect(selectPanelSettings({ layout: s }, "view-ledger-chart")).toEqual(DEFAULT_PANEL_SETTINGS);
+    expect(selectPanelSettings({ layout: s }, "view-ledger-chart"))
+      .toBe(selectPanelSettings({ layout: s }, "view-ledger-chart"));
   });
 
   test("panelSettingsChanged writes the panel's entry, keyed by descriptor id", () => {
@@ -171,6 +185,7 @@ describe("the layout slice's saved settings", () => {
       }),
     );
     const read = selectPanelSettings({ layout: s }, "view-ledger-chart");
+    expect(read).toBe(selectPanelSettings({ layout: s }, "view-ledger-chart"));
     expect(read.filterText).toBe("rent");
     expect(read.conditions).toEqual([cond("item", "contains", "rent")]);
     // Another panel's settings are untouched — still defaults.
@@ -238,6 +253,11 @@ describe("the layout slice's saved settings", () => {
           conditions: [cond("status", "equals", "paid")],
           view: "list",
           chartType: "pie",
+          chartField: "category",
+          chartSeriesField: "status",
+          chartMeasureField: "forecast",
+          chartXField: "amount",
+          chartYField: "forecast",
           monthFilter: "2026-12",
         },
       }),
@@ -252,7 +272,11 @@ describe("the layout slice's saved settings", () => {
       conditions: [cond("status", "equals", "paid")],
       view: "list",
       chartType: "pie",
-      chartField: "",
+      chartField: "category",
+      chartSeriesField: "status",
+      chartMeasureField: "forecast",
+      chartXField: "amount",
+      chartYField: "forecast",
       monthFilter: "2026-12",
     });
   });
@@ -293,5 +317,14 @@ describe("the bodies' wiring (structural)", () => {
     expect(entityBody).toContain("const [queryOpen, setQueryOpen] = useState(true)");
     expect(chartBody).toContain("fields={columns}");
     expect(entityBody).toContain("fields={fieldSet.fields.map((f) => f.name)}");
+  });
+
+  test("entity chart category, series, and numeric measure controls use the filtered schema rows", () => {
+    expect(entityBody).toContain('aria-label="Chart category field"');
+    expect(entityBody).toContain('aria-label="Chart series field"');
+    expect(entityBody).toContain('aria-label="Chart numeric measure"');
+    expect(entityBody).toContain('aria-label="Chart X-axis field"');
+    expect(entityBody).toContain('aria-label="Chart Y-axis field"');
+    expect(entityBody).toContain("aggregateChartRows(filteredRows, groupField, seriesField, measureField)");
   });
 });

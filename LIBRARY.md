@@ -1,10 +1,14 @@
 # PanelHost Library — boundary, inclusion, upgrade
 
-**Library version: 0.7.1** (Dec 25, 2026 — a hook-order bug
-in the direct-entity panel was fixed; 0.7.0 was the Dashboard
-Template's toolbar query option and saved panel settings,
-integrated as the standard for the chart, entity, and related
-panels, and Back moved onto the panel in every mode;
+**Library version: 0.7.4** (Dec 26, 2026 — capability-aware
+Dockview actions, schema-mapped entity charts, filtered exports
+through Ask, keyboard navigation, and delayed editable
+dictation; 0.7.3 added Ask window isolation and chart value
+fields; 0.7.2 improved panel interactions and Ask routing;
+0.7.1 fixed a direct-entity hook-order bug; 0.7.0 was the
+Dashboard Template's toolbar query option and saved panel
+settings, integrated as the standard for the chart, entity, and
+related panels, and Back moved onto the panel in every mode;
 0.6.0 was the Single-mode
 master-detail split, the Ask mobile fit, hide-everywhere
 visibility, the toolbar Back button, and Bootstrap 5 menus;
@@ -97,7 +101,7 @@ library.
 | `../Support/PanelChangeHub.cs` (Phase 3) | The server→shell push: native WebSockets (no SignalR), notification-only (`{ entity, event }` in the manifest's changedEvent vocabulary). The EF repositories and the direct-entity service call `NotifyChanged` after a successful write; the endpoint is mapped in `Program.cs` at `/Panels/Events` behind the data-surface auth rule. |
 | `../Support/ShellSettings.cs` (0.5.0) | The startup shell VISIBILITY settings, bound from the host's `Shell` configuration section: `ShowAsk` / `ShowPredefined` / `ShowMvcPanels` / `ShowDirectEntity` / `ShowCharts`, all defaulting to true. `Controllers/PanelsController.cs` serves them on the manifest document as its additive `shell` member (manifest version stays 1); the shell seeds its visibility state from it. Visibility only — never an authorization input. |
 | `../Agent/RawSelect.cs` + `../Agent/AskImage.cs` + `../Agent/AskFile.cs` (Phase 3) | The Ask attachments: a raw SELECT prompt runs read-only on the PanelDb connection and returns a table (guard rejects writes/DDL/multi-statements; NO result cap); an image rides the prompt as IChatClient image content; an .xlsx/.docx is parsed server-side (ExcelDataReader / DocumentFormat.OpenXml) — content feeds the prompt as text, and an .xlsx with an import target maps rows onto an entity through the schema mapping and writes through the contract dispatcher under the gate. |
-| `../Controllers/ExportController.cs` + `../Support/OpenXmlExport.cs` + `../Support/PdfReport.cs` (Phase 3) | Server-side downloads: entity full-set .xlsx/.docx, Ask-table exports, and the chart report (xlsx: report sheet with a native Excel chart + summary, plus the data sheet; pdf: QuestPDF report with the chart drawn as SVG + summary + full list; docx: summary + list). Full data sets, no cap. |
+| `../Controllers/ExportController.cs` + `../Support/OpenXmlExport.cs` + `../Support/PdfReport.cs` (Phase 3) | Server-side downloads: entity full-set .xlsx/.docx, Ask-table exports, and chart reports (xlsx: report sheet with a native Excel chart + summary, plus the data sheet; pdf: QuestPDF report with the chart drawn as SVG + summary + full list; docx: summary + list). All rows, no cap. Chart-image reports represent a single categorical series; point, multi-series, and signed-value mappings export the filtered table instead of a misleading chart. |
 
 Host-side adapters that are NOT library (they bind the library to
 this host): `Controllers/AskController.cs`, `Controllers/AccountController.cs` (the test-user sign-in page — the production host replaces it at the swap point), the `AgentController`
@@ -125,7 +129,7 @@ dispatcher runs over.
 | `src/store/logSlice.ts` + `src/store/log.ts` | The library log (bounded ring buffer in Redux) and its write bridge (`libraryLog`). |
 | `src/store/refreshQueueSlice.ts` + `src/panels/refresh-queue.ts` (Phase 3) | The refresh queue: FIFO, concurrency cap 2, same-panel coalescing, per-panel status (`selectPanelStatus` / `panelStatusText`). Refreshes (reads) only — writes are never queued. |
 | `src/panels/panel-events.ts` (Phase 3) | The shell's push client: native WebSocket to `/Panels/Events`; notifications publish onto the changed bus, whose subscribers enqueue refreshes through the queue. Reconnects on its own; the shell works without it. |
-| `src/panels/ExportMenu.tsx` + `src/panels/export-client.ts` (Phase 3) | The download control: a small toolbar icon with a tooltip (never a large button) opening the format list; the client fetches the server-generated file as a blob and saves it. On chart panels it exports the chart report (chart + summary + full underlying list). |
+| `src/panels/ExportMenu.tsx` + `src/panels/export-client.ts` (Phase 3) | The download control: a small toolbar icon with a tooltip (never a large button) opening the format list; the client validates the returned file type and nonempty body before saving it. Table exports use the currently displayed columns and all rows matching active filters. Chart panels export a chart report only for mappings the server can represent; other mappings export the filtered table. |
 | `src/schema/` (Phase 3) | The client schema modules: `entity-schema.ts` (document parser/cache), `entity-mapping.ts` (overrides + validation, mirroring the server), `schema-refresh.ts` (the merge), `schema-refresh-run.ts` (the shell-triggered refresh task), `er-diagram-core.ts` + `er-diagram.tsx` (the Entity Diagram panel), `direct-entity-core.ts` + `direct-entity.tsx` (the direct entity panel), `related-entities.ts`, `charts.ts` + `chart-view.tsx` (dependency-free SVG charts), `schema-openers.ts`. The canonical document + mapping ship as `src/schema/entity-schema.json` / `entity-mapping.json`, mirroring `ReactTemplate/Schema/`. |
 | `src/schema/chart-panels-core.ts` + `src/schema/chart-panels.tsx` (0.3.0) | The schema CHART panels: monthly-sum aggregation (pure) and the full-toolbar chart panel body (chart type / filter / queued refresh / chart-report export). Two are registered — the Ledger Chart (entry forecast + adjustment by month) and Monthly Expenses (paymentRecord amount by month paid) — and both open in the default layout. |
 
@@ -388,6 +392,46 @@ panel bodies.
   the disabled semantics ("No panel to go back to") are
   unchanged; floating and popout groups (the Ask panel)
   have no panel header history and render no Back.
+
+### Shell behaviors (0.7.4, Dec 26, 2026)
+
+- The Dockview header keeps Back / maximize / close visible and
+  groups supported dock, undock, query, refresh, and Excel actions
+  behind a compact accessible menu. Actions use the active panel's
+  registered body callback; unsupported actions are omitted, and
+  Ask remains a separate floating utility.
+- Ctrl+Tab and Ctrl+Shift+Tab cycle the workspace through Dockview's
+  activation API, excluding Ask and pausing in inputs, editors, and
+  other controls. The Layout dropup supports arrows, Home/End, Enter,
+  Escape, focus return, and viewport-fit sizing.
+- Direct-entity charts map schema fields to category, optional series,
+  numeric measure (or row count), and numeric scatter axes. The
+  mappings live in the existing per-panel settings map; old settings
+  default safely and Reset layout clears the map.
+- Schema rows are cached across chart, direct-entity, and Entity
+  Diagram views by entity/master identity. The diagram's selected
+  entity view reuses its direct panel's filter and chart settings.
+- A forced refresh that overlaps an active shared-row request waits
+  for a follow-up fetch; all open panels subscribe to the shared result.
+- Point, multi-series, and signed-value chart exports omit the unsupported
+  chart image and contain the filtered table data instead. A pie chart
+  with negative values explains that a signed-value chart type is required.
+- Ask recognizes current-panel table exports. Excel, Word, and PDF
+  contain all rows matching the active filters and the displayed data
+  columns (not a page); a "ready" response follows a successful file
+  generation only. The client rejects login/error pages and empty or
+  wrong-format responses. Negated export instructions do not start a
+  download; pending dictation waits until an active Ask action completes.
+- Dictation deduplicates final results and waits 1.2 seconds after
+  speech ends. The recognized request remains visible; editing or
+  cancelling prevents automatic submission. The shell also shows a
+  processing indicator before React mounts and while saved state loads.
+- Vite's CJS/ESM interop unwraps redux-persist's `autoMergeLevel2`
+  export, so rehydration receives a callable reconciler and the startup
+  loading screen settles into the shell.
+- No manifest, server, host-configuration, or dependency changes.
+  MVC master search and MVC edit submit/confirmation/validation paths
+  remain unchanged.
 
 ## What a host supplies
 

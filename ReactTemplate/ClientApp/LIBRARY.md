@@ -1,7 +1,10 @@
 # PanelHost Library — boundary, inclusion, upgrade
 
-**Library version: 0.7.3** (Dec 25, 2026 — Ask window isolation, MVC form
-targeting, and schema-driven chart values). The version constant also lives in code:
+**Library version: 0.7.4** (Dec 26, 2026 — capability-aware Dockview actions,
+schema-mapped entity charts, filtered current-panel exports through Ask,
+keyboard navigation, delayed editable dictation, synchronized shared-row
+refreshes, validated export files, and working persisted-layout rehydration
+in Vite). The version constant also lives in code:
 `PANELHOST_LIBRARY_VERSION` in `src/agent/ask-core.ts`.
 
 ## Repository layout (Dec 24, 2026 — the ClientApp restructure)
@@ -79,10 +82,10 @@ dispatcher runs over.
 
 | File | Role |
 |---|---|
-| `src/agent/ask-core.ts` | Pure Ask logic: settings shape (incl. the Surface visibility flag), the three panel categories + verb sets, panel-name addressing, the manifest-driven surface, the form field model + bulk operations, the validation readout parser, the gate mirror. No React/DOM/store imports. |
-| `src/agent/ask-panels.ts` | The browser executor for Ask directives: panel-handle registry, rendered-form field I/O, directive execution through the openers/facade. |
+| `src/agent/ask-core.ts` | Pure Ask logic: settings shape (incl. the Surface visibility flag), the three panel categories + verb sets, panel-name addressing, the manifest-driven surface, the form field model + bulk operations, current-panel export intent, the validation readout parser, and the gate mirror. No React/DOM/store imports. |
+| `src/agent/ask-panels.ts` | The browser executor for Ask directives: panel-handle registry, rendered-form field I/O, live query/refresh/export callbacks, and directive execution through the openers/facade. |
 | `src/agent/ask-client.ts` | The `/Agent/Ask` HTTP client: discovery/settings cache, response application. |
-| `src/agent/ask-voice.ts` | The Ask voice controls' logic: speakAnswer (ported from the Dashboard Ask panel) + dictation over the Web Speech APIs. |
+| `src/agent/ask-voice.ts` | The Ask voice controls' logic: speakAnswer (ported from the Dashboard Ask panel), deduplicated Web Speech finals, and a delayed/cancellable auto-submit scheduler. |
 | `src/agent/AskVoiceControls.tsx` | The mic + speaker buttons (presentational; the Ask block owns the wiring). |
 | `src/panels/mvc-manifest.ts` | Manifest types, parser (with named problems), built-in fallback entities, the manifest cache, the compatibility status. |
 | `src/panels/mvc-core.ts` | Generic panel machinery over the manifest: URLs, descriptors, panel ids, the changed bus, launcher sections + related entries, the related-entities structure. |
@@ -93,8 +96,8 @@ dispatcher runs over.
 | `src/store/logSlice.ts` + `src/store/log.ts` | The library log (bounded ring buffer in Redux) and its write bridge (`libraryLog`). |
 | `src/store/refreshQueueSlice.ts` + `src/panels/refresh-queue.ts` (Phase 3) | The refresh queue: FIFO, concurrency cap 2, same-panel coalescing, per-panel status (`selectPanelStatus` / `panelStatusText`). Refreshes (reads) only — writes are never queued. |
 | `src/panels/panel-events.ts` (Phase 3) | The shell's push client: native WebSocket to `/Panels/Events`; notifications publish onto the changed bus, whose subscribers enqueue refreshes through the queue. Reconnects on its own; the shell works without it. |
-| `src/panels/ExportMenu.tsx` + `src/panels/export-client.ts` (Phase 3) | The download control: a small toolbar icon with a tooltip (never a large button) opening the format list; the client fetches the server-generated file as a blob and saves it. On chart panels it exports the chart report (chart + summary + full underlying list). |
-| `src/schema/` (Phase 3) | The client schema modules: `entity-schema.ts` (document parser/cache), `entity-mapping.ts` (overrides + validation, mirroring the server), `schema-refresh.ts` (the merge), `schema-refresh-run.ts` (the shell-triggered refresh task), `er-diagram-core.ts` + `er-diagram.tsx` (the Entity Diagram panel), `direct-entity-core.ts` + `direct-entity.tsx` (the direct entity panel), `related-entities.ts`, `charts.ts` + `chart-view.tsx` (dependency-free SVG charts), `schema-openers.ts`. The canonical document + mapping ship as `src/schema/entity-schema.json` / `entity-mapping.json`, mirroring `ReactTemplate/Schema/`. |
+| `src/panels/ExportMenu.tsx` + `src/panels/export-client.ts` (Phase 3) | The download control: a small toolbar icon with a tooltip opening the format list; the client validates content type and rejects empty files, redirects, and login/error pages before saving. Table exports use displayed columns and all rows matching active filters. Chart reports carry the chart only for representable single-series mappings; point, multi-series, and signed-value mappings export the filtered table. |
+| `src/schema/` (Phase 3) | The client schema modules: `entity-schema.ts` (document parser/cache), `entity-mapping.ts` (overrides + validation, mirroring the server), `schema-refresh.ts` (the merge), `schema-refresh-run.ts` (the shell-triggered refresh task), `er-diagram-core.ts` + `er-diagram.tsx` (the Entity Diagram panel), `direct-entity-core.ts` + `direct-entity.tsx` (the direct entity panel), `related-entities.ts`, `charts.ts` + `chart-view.tsx` (dependency-free SVG charts, including schema-mapped multi-series and negative-pie guidance), `schema-openers.ts`. The canonical document + mapping ship as `src/schema/entity-schema.json` / `entity-mapping.json`, mirroring `ReactTemplate/Schema/`. |
 
 Host-side shell code that is NOT library: the launcher component
 itself (it hosts the library's sections + Ask box), the Dockview

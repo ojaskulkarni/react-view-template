@@ -89,6 +89,7 @@
 // column forgets it.
 
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -121,6 +122,7 @@ import { useAppDispatch, useAppSelector } from "./store/store";
 export default function App(): ReactElement {
   const dispatch = useAppDispatch();
   const engineRef = useRef<PanelEngineFacade | null>(null);
+  const launcherToggleRef = useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const claims = useAppSelector(selectClaims);
   // The placement the frame renders (Dec 25, 2026, 0.6.0):
@@ -206,10 +208,11 @@ export default function App(): ReactElement {
     return () => query.removeEventListener("change", apply);
   }, [dispatch]);
 
-  const closeDrawer = () => {
+  const closeDrawer = useCallback(() => {
     dispatch(launcherDrawerChanged(false));
     setMenuOpen(false);
-  };
+    requestAnimationFrame(() => launcherToggleRef.current?.focus());
+  }, [dispatch]);
 
   // The column returning (the last open panel closed) unmounts
   // the drawer; forget it was open, so the next panel opened
@@ -220,6 +223,9 @@ export default function App(): ReactElement {
     if (drawerOpen) {
       dispatch(launcherDrawerChanged(false));
       setMenuOpen(false);
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLButtonElement>(".launcher-layout .dropdown-toggle")?.focus();
+      });
     }
     if (drawerPos) dispatch(launcherDrawerPositionReset());
   }, [placement, drawerOpen, drawerPos, dispatch]);
@@ -280,11 +286,11 @@ export default function App(): ReactElement {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (menuOpen) return;
-      dispatch(launcherDrawerChanged(false));
+      closeDrawer();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen, menuOpen, dispatch]);
+  }, [closeDrawer, drawerOpen, menuOpen]);
 
   return (
     <div className="app-shell">
@@ -316,6 +322,7 @@ export default function App(): ReactElement {
                   }}
                 />
                 <button
+                  ref={launcherToggleRef}
                   type="button"
                   className="launcher-toggle"
                   aria-expanded={drawerOpen}

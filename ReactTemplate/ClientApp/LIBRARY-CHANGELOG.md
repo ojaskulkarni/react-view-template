@@ -9,6 +9,7 @@ change: what changed, and which versions work together.
 
 | Library | Manifest | Host requirements |
 |---|---|---|
+| 0.7.4 | v1 | Same host requirements as 0.7.3; no manifest or deployment setting changes |
 | 0.7.3 | v1 | Same host requirements as 0.7.2; no manifest or deployment setting changes |
 | 0.7.2 | v1 | Same host requirements as 0.7.1; no manifest or deployment setting changes |
 | 0.7.1 | v1 | Same host requirements as 0.7.0; no manifest or deployment setting changes |
@@ -28,6 +29,30 @@ Rules:
   behavior switches.
 
 ## Changelog
+
+### 0.7.4 — Dec 26, 2026 (Dockview, chart, export, and Ask improvements)
+
+- Added compact active-panel Dockview actions, keyboard panel switching,
+  keyboard-accessible Layout navigation, and a viewport-fitted dropup.
+- Added schema-driven category/series/measure/scatter mappings to direct
+  entity charts and persisted them safely with older settings.
+- Shared schema-row caching and direct-panel settings across the Entity
+  Diagram and matching direct panel.
+- Added filtered current-panel exports through Ask; exports include all
+  rows matching the active filters and displayed columns, not a page.
+- Kept all open consumers synchronized after a forced shared-row refresh.
+  Export responses must be nonempty files of the requested type; point,
+  multi-series, and signed-value mappings omit the unsupported chart image
+  and export the filtered table instead.
+- Added duplicate-safe delayed dictation with an editable/cancellable
+  recognized request. Pending speech waits through a busy Ask action,
+  and negated export instructions do not trigger downloads.
+- Pie charts with negative measures show an explanation instead of
+  rendering invalid slices.
+- Fixed Vite's CJS/ESM interop for `autoMergeLevel2` so persisted layouts
+  rehydrate instead of leaving the shell on its processing screen.
+- No manifest/configuration migration is required; the View Template
+  classifies `/Export` as a data surface for unauthenticated requests.
 
 ### 0.7.3 — Dec 25, 2026 (Ask window and chart value fields)
 

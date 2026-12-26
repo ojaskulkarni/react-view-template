@@ -17,6 +17,8 @@
 // webkitSpeechRecognition where available; where unsupported,
 // dictationSupported() is false and the control renders
 // disabled with a tooltip (AskVoiceControls.tsx).
+// Final result indexes are deduplicated, and Ask schedules the
+// settled transcript after a short editable pause.
 //
 // NEW file (Dec 24, 2026). Reintegration inventory:
 // DELIVERY-ask-layer.md, "For Copilot reintegration".
@@ -35,6 +37,7 @@ export interface RecognitionLike {
   onerror: ((event: { error?: string }) => void) | null;
   start(): void;
   stop(): void;
+  abort?(): void;
 }
 
 export interface RecognitionEventLike {
@@ -81,10 +84,57 @@ export function dictationSupported(env: SpeechEnv = defaultSpeechEnv()): boolean
 }
 
 export interface DictationCallbacks {
-  /** Final transcripts, as they arrive (one call per result batch). */
+  /** Full final transcript so far; repeated final result events are deduped. */
   onText: (text: string) => void;
   onEnd: () => void;
   onError?: (error: string) => void;
+}
+
+export const ASK_AUTO_SUBMIT_DELAY_MS = 1_200;
+
+export interface DictationAutoSubmit {
+  schedule(text: string): void;
+  cancel(): void;
+}
+
+/** Delay speech submission so the recognized text is visible and
+ * editable before Ask runs it. Re-scheduling the same pending text
+ * is ignored; callers cancel when the user edits or dismisses it.
+ * A busy consumer keeps the request pending until it can submit. */
+export function createDictationAutoSubmit(
+  submitText: (text: string) => void,
+  delayMs = ASK_AUTO_SUBMIT_DELAY_MS,
+  timers: Pick<typeof globalThis, "setTimeout" | "clearTimeout"> = globalThis,
+  canSubmit: () => boolean = () => true,
+): DictationAutoSubmit {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let pendingText = "";
+  const cancel = () => {
+    if (timer !== null) timers.clearTimeout(timer);
+    timer = null;
+    pendingText = "";
+  };
+  const schedule = (text: string) => {
+    const next = text.trim();
+    if (!next || (timer !== null && next === pendingText)) return;
+    cancel();
+    pendingText = next;
+    timer = timers.setTimeout(() => {
+      timer = null;
+      const request = pendingText;
+      pendingText = "";
+      if (!request) return;
+      if (!canSubmit()) {
+        schedule(request);
+        return;
+      }
+      submitText(request);
+    }, Math.max(0, delayMs));
+  };
+  return {
+    schedule,
+    cancel,
+  };
 }
 
 /** Start dictating into the callbacks; null when unsupported.
@@ -93,27 +143,54 @@ export interface DictationCallbacks {
 export function startDictation(
   callbacks: DictationCallbacks,
   env: SpeechEnv = defaultSpeechEnv(),
-): { stop(): void } | null {
+): { stop(): void; cancel(): void } | null {
   const Ctor = env.recognitionCtor;
   if (!Ctor) return null;
   const recognition = new Ctor();
   recognition.lang = "en-US";
   recognition.interimResults = false;
   recognition.continuous = false;
+  const finalByIndex = new Map<number, string>();
+  let finished = false;
+  let cancelled = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (!cancelled) callbacks.onEnd();
+  };
   recognition.onresult = (event) => {
-    const finals: string[] = [];
+    if (finished || cancelled) return;
+    let changed = false;
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const result = event.results[i];
-      if (result?.isFinal) finals.push(result[0].transcript.trim());
+      if (!result?.isFinal) continue;
+      const text = result[0].transcript.trim();
+      if (text && finalByIndex.get(i) !== text) {
+        finalByIndex.set(i, text);
+        changed = true;
+      }
     }
-    const text = finals.filter(Boolean).join(" ");
-    if (text) callbacks.onText(text);
+    if (changed) {
+      const text = [...finalByIndex.entries()]
+        .sort(([left], [right]) => left - right)
+        .map(([, value]) => value)
+        .join(" ");
+      callbacks.onText(text);
+    }
   };
-  recognition.onend = () => callbacks.onEnd();
+  recognition.onend = finish;
   recognition.onerror = (event) => {
+    if (cancelled) return;
     callbacks.onError?.(event.error ?? "unknown");
-    callbacks.onEnd();
+    finish();
   };
   recognition.start();
-  return { stop: () => recognition.stop() };
+  return {
+    stop: () => recognition.stop(),
+    cancel: () => {
+      cancelled = true;
+      finished = true;
+      recognition.abort?.();
+    },
+  };
 }

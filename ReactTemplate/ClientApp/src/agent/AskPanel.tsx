@@ -45,6 +45,7 @@ import { ExportMenu } from "../panels/ExportMenu";
 import { downloadTableExport } from "../panels/export-client";
 import { enqueueAskRun } from "../panels/refresh-queue";
 import { ASK_QUEUE_KEY } from "../store/refreshQueueSlice";
+import { libraryLog } from "../store/log";
 import { selectClaims } from "../store/authSlice";
 import { selectActivePanelId, selectPanels } from "../store/layoutSlice";
 import { store, useAppSelector } from "../store/store";
@@ -57,9 +58,28 @@ import {
   type AskResponse,
 } from "./ask-client";
 import { activeAskContextPanelId } from "../panels/openers";
-import { askPanelContextInfos, executeDirective, type AskDirective } from "./ask-panels";
-import { askSurfaceMode, DEFAULT_ASK_SETTINGS, validationReadout } from "./ask-core";
-import { dictationSupported, speakAnswer, startDictation } from "./ask-voice";
+import {
+  askPanelContextInfos,
+  executeDirective,
+  exportPanelData,
+  panelHandle,
+  type AskDirective,
+} from "./ask-panels";
+import {
+  askSurfaceMode,
+  DEFAULT_ASK_SETTINGS,
+  parseCurrentPanelExportRequest,
+  panelExportReadyText,
+  validationReadout,
+} from "./ask-core";
+import {
+  ASK_AUTO_SUBMIT_DELAY_MS,
+  createDictationAutoSubmit,
+  dictationSupported,
+  speakAnswer,
+  startDictation,
+  type DictationAutoSubmit,
+} from "./ask-voice";
 import { AskVoiceControls } from "./AskVoiceControls";
 
 /** The Ask panel's body. The role sent with a prompt is the
@@ -77,6 +97,7 @@ export function AskPanelBody(props: BodyProps): ReactElement {
     claims?.source === "server" ? (claims.serverRole ?? "regular") : (claims?.role ?? "regular");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [log, setLog] = useState<
     { who: "user" | "ask"; text: string; table?: { columns: string[]; rows: unknown[][] } | null }[]
   >([]);
@@ -162,7 +183,14 @@ export function AskPanelBody(props: BodyProps): ReactElement {
   // dictation session.
   const [lastReply, setLastReply] = useState("");
   const [listening, setListening] = useState(false);
-  const dictationRef = useRef<{ stop(): void } | null>(null);
+  const [pendingVoiceSubmission, setPendingVoiceSubmission] = useState<string | null>(null);
+  const [voiceNote, setVoiceNote] = useState("");
+  const dictationRef = useRef<{ stop(): void; cancel(): void } | null>(null);
+  const dictationBaseRef = useRef("");
+  const dictationTextRef = useRef("");
+  const dictationEditedRef = useRef(false);
+  const autoSubmitRef = useRef<DictationAutoSubmit | null>(null);
+  const submitRef = useRef<(text?: string) => Promise<void>>(async () => undefined);
 
   useEffect(() => {
     void loadAskDiscovery().then(() => setSettingsLoaded(true));
@@ -228,15 +256,45 @@ export function AskPanelBody(props: BodyProps): ReactElement {
       setListening(false);
       return;
     }
+    dictationBaseRef.current = prompt.trim();
+    dictationTextRef.current = "";
+    dictationEditedRef.current = false;
+    autoSubmitRef.current?.cancel();
+    setPendingVoiceSubmission(null);
+    setVoiceNote("");
     const session = startDictation({
-      onText: (text) => setPrompt((p) => (p.trim() ? `${p.trim()} ${text}` : text)),
+      onText: (text) => {
+        dictationTextRef.current = text;
+        if (!dictationEditedRef.current) {
+          setPrompt([dictationBaseRef.current, text].filter(Boolean).join(" "));
+        }
+      },
       onEnd: () => {
         dictationRef.current = null;
         setListening(false);
+        const dictated = dictationTextRef.current.trim();
+        if (!dictated) return;
+        const combined = [dictationBaseRef.current, dictated].filter(Boolean).join(" ");
+        if (dictationEditedRef.current) {
+          setPrompt((current) => {
+            const value = current.trim();
+            return value.toLowerCase().includes(dictated.toLowerCase())
+              ? value
+              : [value, dictated].filter(Boolean).join(" ");
+          });
+          return;
+        }
+        setPrompt(combined);
+        if (dictationBaseRef.current) return;
+        setPendingVoiceSubmission(combined);
+        autoSubmitRef.current?.schedule(combined);
       },
-      onError: () => {
+      onError: (error) => {
         dictationRef.current = null;
         setListening(false);
+        if (error !== "no-speech" && error !== "aborted") {
+          setVoiceNote(`Voice input stopped (${error}) — typing still works.`);
+        }
       },
     });
     if (session) {
@@ -245,10 +303,14 @@ export function AskPanelBody(props: BodyProps): ReactElement {
     }
   };
 
-  const submit = async () => {
-    const text = prompt.trim();
-    if (!text || busy) return;
+  const submit = async (promptOverride?: string) => {
+    const text = (promptOverride ?? prompt).trim();
+    if (!text || busyRef.current) return;
+    autoSubmitRef.current?.cancel();
+    setPendingVoiceSubmission(null);
+    busyRef.current = true;
     setBusy(true);
+    const exportRequest = image || docFile ? null : parseCurrentPanelExportRequest(text);
     const attachNote = [
       image ? `image attached: ${image.name ?? "pasted image"}` : null,
       docFile ? `file attached: ${docFile.name}` : null,
@@ -273,6 +335,39 @@ export function AskPanelBody(props: BodyProps): ReactElement {
       ? { prompt: text, file: attachedFile }
       : null;
     try {
+      if (exportRequest) {
+        let outcome: string;
+        if (!exportRequest.format) {
+          outcome = exportRequest.requestedFormat
+            ? `Current-panel export does not support ${exportRequest.requestedFormat}. Excel, Word, and PDF are available; no file was generated.`
+            : "Please specify Excel, Word, or PDF for the current-panel export. No file was generated.";
+        } else {
+          const currentPanels = selectPanels(store.getState());
+          const currentActive = selectActivePanelId(store.getState());
+          const targetId = currentActive === "view-ask"
+            ? activeAskContextPanelId() ?? currentPanels.filter((panel) => panel.id !== "view-ask").at(-1)?.id ?? ""
+            : currentActive;
+          const target = currentPanels.find((panel) => panel.id === targetId);
+          const handle = target ? panelHandle(target.id) : undefined;
+          if (!targetId || !target || !handle?.exportData || !handle.exportFormats?.includes(exportRequest.format)) {
+            outcome = target
+              ? `The selected panel "${target.title}" does not support ${exportRequest.format} export or is not ready yet. No file was generated.`
+              : "No workspace data panel is selected, so I didn't generate an export.";
+          } else {
+            try {
+              const receipt = await exportPanelData(target.id, exportRequest.format);
+              outcome = panelExportReadyText(target.title, exportRequest.format, receipt);
+            } catch (e) {
+              const message = e instanceof Error ? e.message : "unknown error";
+              libraryLog("error", `Ask panel export failed for ${target.title}: ${message}.`);
+              outcome = `Export failed: ${message}. No file was generated.`;
+            }
+          }
+        }
+        setLog((l) => [...l, { who: "ask", text: outcome }]);
+        setLastReply(outcome);
+        return;
+      }
       // The prompt RUN goes through the refresh queue (Dec 24,
       // 2026): prompt processing can be long, so it queues
       // alongside chart/direct-entity loads. The response is
@@ -286,12 +381,29 @@ export function AskPanelBody(props: BodyProps): ReactElement {
     } catch (e) {
       setLog((l) => [...l, { who: "ask", text: e instanceof Error ? `Ask failed: ${e.message}` : "Ask failed." }]);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
+  useEffect(() => {
+    submitRef.current = submit;
+  });
+
+  useEffect(() => {
+    const scheduler = createDictationAutoSubmit((text) => {
+      void submitRef.current(text);
+    }, ASK_AUTO_SUBMIT_DELAY_MS, globalThis, () => !busyRef.current);
+    autoSubmitRef.current = scheduler;
+    return () => {
+      scheduler.cancel();
+      dictationRef.current?.cancel();
+    };
+  }, []);
+
   const confirmServer = async () => {
-    if (!pendingServer || busy) return;
+    if (!pendingServer || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       // A held IMPORT resubmits the same file confirmed — the
@@ -314,12 +426,14 @@ export function AskPanelBody(props: BodyProps): ReactElement {
     } catch (e) {
       setLog((l) => [...l, { who: "ask", text: e instanceof Error ? `Ask failed: ${e.message}` : "Ask failed." }]);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const confirmDirective = async () => {
-    if (!heldQueue || busy) return;
+    if (!heldQueue || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       const updatableBy = await loadUpdatableBy();
@@ -348,6 +462,7 @@ export function AskPanelBody(props: BodyProps): ReactElement {
       setLog((l) => [...l, ...texts.map((text) => ({ who: "ask" as const, text }))]);
       setHeldQueue(remaining);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -381,7 +496,14 @@ export function AskPanelBody(props: BodyProps): ReactElement {
         <input
           type="text"
           value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
+          onChange={(e) => {
+            if (listening || pendingVoiceSubmission !== null) {
+              dictationEditedRef.current = true;
+              autoSubmitRef.current?.cancel();
+              setPendingVoiceSubmission(null);
+            }
+            setPrompt(e.target.value);
+          }}
           onPaste={onPaste}
           placeholder="Ask — e.g. “create business”"
           aria-label="Ask a question or give a command"
@@ -421,6 +543,40 @@ export function AskPanelBody(props: BodyProps): ReactElement {
           speakDisabled={!lastReply}
         />
       </form>
+      {voiceNote && <p className="ask-voice-note" role="status">{voiceNote}</p>}
+      {pendingVoiceSubmission && (
+        <div className="ask-voice-pending" role="status" aria-live="polite">
+          <span>
+            {busy
+              ? "Ask is busy; this request will send when the current action finishes."
+              : `Sending in about ${(ASK_AUTO_SUBMIT_DELAY_MS / 1000).toFixed(1)} seconds. Edit the prompt or cancel to stop.`}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-primary"
+            disabled={busy}
+            onClick={() => {
+              autoSubmitRef.current?.cancel();
+              setPendingVoiceSubmission(null);
+              void submit(pendingVoiceSubmission);
+            }}
+          >
+            Send now
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary"
+            onClick={() => {
+              autoSubmitRef.current?.cancel();
+              dictationEditedRef.current = true;
+              setPendingVoiceSubmission(null);
+              setPrompt("");
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
       {image && (
         <p className="sub">
           Image attached: {image.name ?? "pasted image"}{" "}

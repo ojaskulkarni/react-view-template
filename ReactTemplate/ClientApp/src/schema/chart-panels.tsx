@@ -54,16 +54,22 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 import type { BodyProps } from "../panels/bodies";
 import { PanelErrorState, PanelStatusLine } from "../panels/mvc-bodies";
 import { ExportMenu } from "../panels/ExportMenu";
-import { downloadChartExport, type ExportFormat } from "../panels/export-client";
+import {
+  downloadChartExport,
+  downloadTableExport,
+  type ExportFormat,
+  type PanelExportReceipt,
+} from "../panels/export-client";
 import { enqueuePanelRefresh } from "../panels/refresh-queue";
 import { subscribeSchemaChanged } from "../panels/panel-events";
 import { handleMvcUnauthorized, mvcBaseUrl } from "../panels/mvc-core";
 import { libraryLog } from "../store/log";
 import { useAppDispatch, useAppSelector } from "../store/store";
+import { fetchSharedSchemaRows, queryClient, subscribeSharedSchemaRows } from "../data/queryClient";
 import { panelSettingsChanged, selectPanelSettings } from "../store/layoutSlice";
 import { panelSettingsView, type PanelSettings } from "./panel-settings";
 import { entityByKey, getEntitySchema } from "./entity-schema";
-import { buildDataRequest } from "./direct-entity-core";
+import { buildDataRequest, schemaEntityQueryKey } from "./direct-entity-core";
 import {
   CHART_PANEL_SPECS,
   chartValueFieldOptions,
@@ -76,10 +82,11 @@ import {
 import { QueryConditionsEditor } from "./QueryConditionsEditor";
 import {
   applyQueryConditions,
+  queryConditionsForFields,
   queryConditionsApplied,
   type QueryCondition,
 } from "./query-conditions";
-import { CHART_TYPES, resolveChartType } from "./charts";
+import { categoryLinePoints, CHART_TYPES, resolveChartType } from "./charts";
 import { ChartView } from "./chart-view";
 import { relatedEntityEntries } from "./related-entities";
 import { openSchemaEntity } from "./schema-openers";
@@ -121,30 +128,44 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
   );
   const chartTypeChoice = settings.chartType;
   const filterText = settings.filterText;
-  const conditions: QueryCondition[] = settings.conditions;
   const view = panelSettingsView(settings, "chart");
   const monthFilter = settings.monthFilter;
   const [queryOpen, setQueryOpen] = useState(true);
+  const columns = entity?.fields.map((field) => field.name) ?? [];
+  const conditions: readonly QueryCondition[] = queryConditionsForFields(settings.conditions, columns);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     if (!spec || !entity) return;
     setError(null);
     setStatus((s) => (s === "ready" ? s : "loading"));
+    let unauthorized = false;
     try {
       const request = buildDataRequest(base, entity, null);
-      const res = await fetch(request.url, { headers: PANEL_HEADERS, credentials: "include" });
-      if (handleMvcUnauthorized(res.status, base)) return;
-      if (!res.ok) throw new Error(`The MVC app answered ${res.status}.`);
-      const data: unknown = await res.json();
-      const list = Array.isArray(data)
-        ? (data as ChartRow[])
-        : Array.isArray((data as { rows?: unknown })?.rows)
-          ? ((data as { rows: ChartRow[] }).rows)
-          : null;
-      if (!list) throw new Error("the Schema endpoint answered an unexpected shape");
+      const list = await fetchSharedSchemaRows(
+        queryClient,
+        schemaEntityQueryKey(base, entity.key, null),
+        async () => {
+          const res = await fetch(request.url, { headers: PANEL_HEADERS, credentials: "include" });
+          if (handleMvcUnauthorized(res.status, base)) {
+            unauthorized = true;
+            throw new Error("The session has expired.");
+          }
+          if (!res.ok) throw new Error(`The MVC app answered ${res.status}.`);
+          const data: unknown = await res.json();
+          const result = Array.isArray(data)
+            ? (data as ChartRow[])
+            : Array.isArray((data as { rows?: unknown })?.rows)
+              ? ((data as { rows: ChartRow[] }).rows)
+              : null;
+          if (!result) throw new Error("the Schema endpoint answered an unexpected shape");
+          return result;
+        },
+        force,
+      );
       setRows(list);
       setStatus("ready");
     } catch (e) {
+      if (unauthorized) return;
       const message = e instanceof Error ? e.message : "unknown error";
       libraryLog("error", `Chart load failed for panel ${props.panelId} (${spec.title}): ${message}.`);
       setStatus("error");
@@ -155,23 +176,27 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
   // Chart-panel loads are the refresh queue's scope (Dec 24,
   // 2026): the initial load, the toolbar Refresh, and
   // push-triggered refreshes all enqueue under this panel's id.
-  const queuedLoad = useCallback(() => {
-    if (spec) enqueuePanelRefresh(props.panelId, spec.title, () => load());
+  const queuedLoad = useCallback((force = false) => {
+    if (spec) enqueuePanelRefresh(props.panelId, spec.title, () => load(force));
   }, [spec, load, props.panelId]);
+
+  useEffect(() => {
+    if (!entity) return;
+    return subscribeSharedSchemaRows<ChartRow[]>(
+      queryClient,
+      schemaEntityQueryKey(base, entity.key, null),
+      setRows,
+    );
+  }, [base, entity]);
 
   useEffect(() => {
     queuedLoad();
   }, [queuedLoad]);
-  useEffect(() => registerPanelHandle(props.panelId, {
-    root: () => rootRef.current,
-    refresh: queuedLoad,
-  }), [props.panelId, queuedLoad]);
-
   // A server-side change to this entity (the WebSocket push)
   // refreshes the chart — through the queue, like every load.
   useEffect(() => {
     if (!spec) return;
-    return subscribeSchemaChanged(spec.entityKey, queuedLoad);
+    return subscribeSchemaChanged(spec.entityKey, () => queuedLoad(true));
   }, [spec, queuedLoad]);
 
   const filteredRows = useMemo(
@@ -198,7 +223,34 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
   );
   const queryApplied = filterText.trim() !== "" || queryConditionsApplied(conditions);
   const chartType = resolveChartType({ chartType: chartTypeChoice }, [...CHART_TYPES]);
-  const linePoints = segments.map((s, i) => ({ x: i, y: s.value }));
+  const linePoints = categoryLinePoints(segments);
+  const exportCurrentPanelRef = useRef<(format: ExportFormat) => Promise<PanelExportReceipt>>(
+    async () => {
+      throw new Error("This chart panel is not ready to export.");
+    },
+  );
+  useEffect(() => {
+    exportCurrentPanelRef.current = async (format) => {
+      if (!spec || !entity) throw new Error("This chart panel is not ready to export.");
+      if (status !== "ready") throw new Error("The chart rows are not fully loaded yet.");
+      const columns = entity.fields.map((field) => field.name);
+      const currentRows = view === "list" ? listRows : filteredRows;
+      const tableRows = currentRows.map((row) => columns.map((column) => row[column] ?? null));
+      const fileName = view === "chart"
+        ? await downloadChartExport(spec.title, chartType, segments, columns, tableRows, format)
+        : await downloadTableExport(spec.title, columns, tableRows, format);
+      return { fileName, rowCount: currentRows.length, columnCount: columns.length };
+    };
+  }, [chartType, entity, filteredRows, listRows, segments, spec, status, view]);
+  const exportCurrentPanel = (format: ExportFormat) => exportCurrentPanelRef.current(format);
+
+  useEffect(() => registerPanelHandle(props.panelId, {
+    root: () => rootRef.current,
+    refresh: () => queuedLoad(true),
+    openQuery: () => setQueryOpen(true),
+    exportFormats: ["xlsx", "docx", "pdf"],
+    exportData: (format) => exportCurrentPanelRef.current(format),
+  }), [props.panelId, queuedLoad]);
 
   if (!spec || !entity) {
     return (
@@ -212,8 +264,6 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
   }
 
   const related = relatedEntityEntries(doc, entity.key);
-  const columns = entity.fields.map((f) => f.name);
-  const tableRows = filteredRows.map((r) => columns.map((c) => r[c] ?? null));
   const loading = status === "loading";
 
   return (
@@ -241,7 +291,7 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
           query builder over the entity's declared fields —
           0.7.0), queued refresh, and the download icon + format
           menu (the chart report in every format). */}
-      <div style={{ display: "flex", gap: 8, margin: "8px 0", flexWrap: "wrap", alignItems: "center" }}>
+      <div className="panel-toolbar">
         <div className="btn-group" role="group" aria-label={`View for ${spec.title}`}>
           <button
             type="button"
@@ -307,15 +357,13 @@ export function SchemaChartBody(props: BodyProps): ReactElement {
           open={queryOpen}
           onOpenChange={setQueryOpen}
         />
-        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={queuedLoad}>
+        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => queuedLoad(true)}>
           Refresh
         </button>
         <ExportMenu
           formats={["xlsx", "docx", "pdf"]}
-          tooltip="Download chart report"
-          onExport={async (format: ExportFormat) => {
-            await downloadChartExport(spec.title, chartType, segments, columns, tableRows, format);
-          }}
+          tooltip="Export all rows matching the active filters"
+          onExport={exportCurrentPanel}
         />
         <span className="sub">
           {view === "list" ? (

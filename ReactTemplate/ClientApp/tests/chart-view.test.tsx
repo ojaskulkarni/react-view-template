@@ -65,6 +65,51 @@ describe("chart view: bar axes and legend", () => {
   });
 });
 
+describe("chart view: multiple mapped series", () => {
+  const mapped = [
+    { label: "North", series: "Actual", value: 15 },
+    { label: "North", series: "Forecast", value: 20 },
+    { label: "South", series: "Actual", value: 3 },
+    { label: "South", series: "Forecast", value: 8 },
+  ];
+
+  test("bar and line charts render separate series and one legend item per series", () => {
+    const bars = render({ type: "bar", segments: mapped });
+    expect(bars.match(/<rect/g)?.length).toBe(4);
+    expect(bars).toContain("Actual: 18");
+    expect(bars).toContain("Forecast: 28");
+
+    const points = mapped.map((segment, index) => ({
+      x: index < 2 ? 0 : 1,
+      y: segment.value,
+      label: segment.label,
+      series: segment.series,
+    }));
+    const line = render({ type: "line", segments: mapped, points });
+    expect(line.match(/<polyline/g)?.length).toBe(2);
+    expect(line).toContain("Actual: 18");
+    expect(line).toContain("Forecast: 28");
+  });
+
+  test("pie slices distinguish category-series pairs in its legend", () => {
+    const markup = render({ type: "pie", segments: mapped });
+    expect(markup).toContain("North — Actual: 15");
+    expect(markup).toContain("North — Forecast: 20");
+  });
+
+  test("pie charts with negative values show a clear explanation instead of invalid slices", () => {
+    const markup = render({
+      type: "pie",
+      segments: [
+        { label: "Income", value: 10 },
+        { label: "Expense", value: -2 },
+      ],
+    });
+    expect(markup).toContain("Pie charts cannot display negative values. Choose bar, line, or point.");
+    expect(markup).not.toContain("<path");
+  });
+});
+
 describe("chart view: line axes and legend", () => {
   const markup = render({
     type: "line",

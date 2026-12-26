@@ -9,8 +9,8 @@
 // JS bundle (main.tsx) owns the open state through
 // data-bs-toggle="dropdown" — outside click and Escape close
 // it, and a format pick closes it as part of Bootstrap's
-// default auto-close. This component keeps only the busy
-// state (an export in flight disables the toggle).
+// default auto-close. This component tracks busy state and
+// renders export failures inline.
 
 import { useState, type ReactElement } from "react";
 import type { ExportFormat } from "./export-client";
@@ -24,18 +24,22 @@ const FORMAT_LABELS: Record<ExportFormat, string> = {
 
 export function ExportMenu(props: {
   formats: readonly ExportFormat[];
-  onExport: (format: ExportFormat) => Promise<void>;
+  onExport: (format: ExportFormat) => Promise<unknown>;
   tooltip?: string;
 }): ReactElement {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const tooltip = props.tooltip ?? "Download";
 
   async function choose(format: ExportFormat) {
     setBusy(true);
+    setError(null);
     try {
       await props.onExport(format);
     } catch (e) {
-      libraryLog("error", e instanceof Error ? e.message : "Export failed.");
+      const message = e instanceof Error ? e.message : "unknown error";
+      libraryLog("error", `Export failed: ${message}.`);
+      setError(`Export failed: ${message}`);
     } finally {
       setBusy(false);
     }
@@ -49,6 +53,7 @@ export function ExportMenu(props: {
         title={tooltip}
         aria-label={tooltip}
         aria-haspopup="menu"
+        aria-busy={busy}
         data-bs-toggle="dropdown"
         disabled={busy}
       >
@@ -76,6 +81,7 @@ export function ExportMenu(props: {
           </button>
         ))}
       </span>
+      {error && <span className="export-error" role="alert" aria-live="assertive">{error}</span>}
     </span>
   );
 }

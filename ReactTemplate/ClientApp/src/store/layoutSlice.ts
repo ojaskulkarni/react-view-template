@@ -538,6 +538,7 @@ export const selectShellCategoryVisible = (
   state: LayoutRootState,
   category: ShellCategory,
 ): boolean => state.layout.visibility?.[category] ?? true;
+const panelSettingsCache = new WeakMap<object, PanelSettings>();
 /** One panel's saved settings (Dec 25, 2026): the stored
  * entry, sanitized, or the defaults when the panel has never
  * saved any. Defensive like the visibility selectors: a
@@ -550,7 +551,12 @@ export const selectPanelSettings = (
   panelId: string,
 ): PanelSettings => {
   const raw = state.layout.panelSettings?.[panelId];
-  return raw ? sanitizePanelSettings(raw) : { ...DEFAULT_PANEL_SETTINGS, conditions: [] };
+  if (!raw || typeof raw !== "object") return DEFAULT_PANEL_SETTINGS;
+  const cached = panelSettingsCache.get(raw);
+  if (cached) return cached;
+  const sanitized = sanitizePanelSettings(raw);
+  panelSettingsCache.set(raw, sanitized);
+  return sanitized;
 };
 
 /** Cross-slice root shape for the effective-mode selector: the

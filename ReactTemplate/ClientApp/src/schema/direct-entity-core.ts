@@ -174,6 +174,24 @@ export function buildDataRequest(
   return { url: `${base}/Schema/Data/${entity.key}${query ? `?${query}` : ""}`, method: "GET" };
 }
 
+/** Shared cache identity for every schema view of the same
+ * entity/master pair (direct panels, charts, and the ER diagram). */
+export function schemaEntityQueryKey(
+  base: string,
+  entityKey: string,
+  master: MasterRef | null,
+): readonly unknown[] {
+  return [
+    "rvt",
+    "schema-entity",
+    base,
+    entityKey,
+    master?.entityKey ?? "",
+    master?.field ?? "",
+    master?.value ?? "",
+  ];
+}
+
 /** Coerce form values into a JSON payload: numeric strings
  * become numbers, boolean strings become booleans, blank
  * optional values are OMITTED (an absent field, not a null the

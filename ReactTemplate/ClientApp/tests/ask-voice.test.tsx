@@ -11,6 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  createDictationAutoSubmit,
   dictationSupported,
   speakAnswer,
   startDictation,
@@ -101,9 +102,44 @@ describe("microphone (dictation wiring)", () => {
     expect(texts).toEqual([]);
     recognition.emitFinal("create business");
     expect(texts).toEqual(["create business"]);
+    recognition.emitFinal("create business");
+    expect(texts).toEqual(["create business"]);
     session!.stop();
     expect(recognition.stopped).toBe(true);
     expect(ended).toBe(true);
+  });
+
+  test("automatic submission waits for the delay and can be cancelled", async () => {
+    const calls: string[] = [];
+    const scheduler = createDictationAutoSubmit((text) => calls.push(text), 20);
+    scheduler.schedule("create business");
+    scheduler.schedule("create business");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(calls).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(calls).toEqual(["create business"]);
+
+    scheduler.schedule("delete contact 3");
+    scheduler.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(calls).toEqual(["create business"]);
+  });
+
+  test("automatic submission remains pending while Ask is busy", async () => {
+    const calls: string[] = [];
+    let canSubmit = false;
+    const scheduler = createDictationAutoSubmit(
+      (text) => calls.push(text),
+      10,
+      globalThis,
+      () => canSubmit,
+    );
+    scheduler.schedule("search contacts");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(calls).toEqual([]);
+    canSubmit = true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls).toEqual(["search contacts"]);
   });
 
   test("unsupported environment: dictationSupported false, startDictation null", () => {

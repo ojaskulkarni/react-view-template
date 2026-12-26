@@ -160,6 +160,17 @@ export function applyQueryConditions<T extends Record<string, unknown>>(
   );
 }
 
+/** Drop persisted conditions for fields no longer present in the
+ * loaded schema. Incomplete rows stay editable but do not filter. */
+export function queryConditionsForFields(
+  conditions: readonly QueryCondition[],
+  fields: readonly string[],
+): readonly QueryCondition[] {
+  const available = new Set(fields);
+  const current = conditions.filter((condition) => condition.field === "" || available.has(condition.field));
+  return current.length === conditions.length ? conditions : current;
+}
+
 /** The toolbar text filter (the chart panels' standing
  * "Filter rows…" box): keep rows where ANY field's string
  * form contains the needle, case-insensitive; a blank filter
