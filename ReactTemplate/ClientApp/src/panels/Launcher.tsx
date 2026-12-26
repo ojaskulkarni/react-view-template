@@ -485,7 +485,12 @@ export function Launcher(props: LauncherProps): ReactElement {
           >
             Layout
           </button>
-          <ul id="rvt-layout-menu" className={`dropdown-menu w-100${menuOpen ? " show" : ""}`} role="menu">
+          <ul
+            id="rvt-layout-menu"
+            className={`dropdown-menu w-100${menuOpen ? " show" : ""}`}
+            data-bs-popper="static"
+            role="menu"
+          >
             <li>
               <button
                 type="button"

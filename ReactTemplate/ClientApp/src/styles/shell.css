@@ -43,6 +43,7 @@
 .launcher-layout > button, .launcher-layout .dropdown-toggle { width: 100%; border: 1px solid var(--line); background: #fff;
   color: var(--ink); border-radius: 999px; padding: 9px 16px; cursor: pointer; min-height: 42px; font: inherit; }
 .launcher-layout > button:hover, .launcher-layout .dropdown-toggle:hover { background: var(--ui-hover-bg); }
+.launcher-layout .dropdown-menu.show { max-height: min(60vh, 360px); overflow-y: auto; }
 
 /* Panel surface — the desktop area. Dockview's root fills it. */
 .panel-surface { flex: 1; min-width: 0; position: relative; background: #fff;

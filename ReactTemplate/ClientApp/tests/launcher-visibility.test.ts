@@ -75,6 +75,7 @@ describe("the drawer-open flag (ui slice)", () => {
 describe("launcher interaction wiring", () => {
   const appSource = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   const launcherSource = readFileSync(new URL("../src/panels/Launcher.tsx", import.meta.url), "utf8");
+  const shellStyles = readFileSync(new URL("../src/styles/shell.css", import.meta.url), "utf8");
 
   test("a mouse entering the left edge reveals the launcher drawer", () => {
     expect(appSource).toContain('className="launcher-edge-reveal"');
@@ -86,5 +87,10 @@ describe("launcher interaction wiring", () => {
     expect(launcherSource).toContain("onClick={() => onMenuOpenChange(!menuOpen)}");
     expect(launcherSource).toContain('document.addEventListener("pointerdown", onPointerDown)');
     expect(launcherSource).not.toContain('data-bs-toggle="dropdown"');
+  });
+
+  test("the Layout dropup uses Bootstrap's upward placement and fits small screens", () => {
+    expect(launcherSource).toContain('data-bs-popper="static"');
+    expect(shellStyles).toContain(".launcher-layout .dropdown-menu.show { max-height: min(60vh, 360px); overflow-y: auto; }");
   });
 });
