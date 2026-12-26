@@ -87,7 +87,7 @@ Sizes are the complete working-tree file sizes after the changes, not diff sizes
 - Verified an unauthenticated `GET /Export/Entity/entry?format=xlsx` returns HTTP 401 rather than redirecting to the login page.
 - Verified Ctrl+Tab/Ctrl+Shift+Tab, Layout menu keyboard navigation/focus return, schema-backed category/series/measure selection, chart updates after filtering, Ask remaining separate, and floating-panel Dock right succeeding from the portaled action menu.
 - Ask received successful server responses for Excel (69 filtered rows, 14 columns) and PDF (1 filtered row, 7 columns). The browser download event/file landing was not independently observable, so file arrival is not claimed.
-- The live public site is sign-in-gated; no authenticated post-deployment smoke is claimed. The push workflow and public asset response must be checked after delivery.
+- GitHub Actions run [#26](https://github.com/ojaskulkarni/react-view-template/actions/runs/52025328242) succeeded for commit `980b4bb42cfa7289434c6f4b35faf8bbe42f2145`. Public `/index.html` references `index-BkWP36lH.js`; the downloaded bundle matched the local build's SHA-256 and contained the portal, export-validation, and negative-pie markers. `/` redirects to `/Account/Login` (HTTP 200); no authenticated post-deployment smoke is claimed.
 - `npm ci` during publish initially hit a Windows file lock while Vite was running. After stopping the verified Vite process, publish succeeded; `wwwroot/index.html` referenced present `index-BkWP36lH.js` (1,042,629 bytes) and `index-CuXCdvwz.css` (386,637 bytes), and the temporary directory was removed. The HTML still references a missing `favicon.svg`; that pre-existing issue is outside this delivery.
 
 ## Smoke checklist
